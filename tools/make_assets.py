@@ -7,13 +7,18 @@ Lua (SetVertexColor); only the logo and the header banner have their colors bake
 
 Sizes are powers of two. 9-slice textures are 32x32 with 8 px corner slices, so a corner drawn
 at 8 px maps one texture pixel to one screen pixel and 1 px lines stay crisp.
+
+It also writes docs/curseforge-logo.png, the 400x400 project logo for the CurseForge page. That
+file is not part of the addon.
 """
 import math
 import os
 import random
 import struct
+import zlib
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "AllExtensions", "Assets")
+DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs")
 SS = 4  # supersampling per axis
 
 
@@ -32,6 +37,26 @@ def write_tga(name, w, h, pixel):
         f.write(header)
         f.write(b"".join(rows))
     print("%-12s %3dx%-3d %7d bytes" % (name, w, h, os.path.getsize(path)))
+
+
+def write_png(path, w, h, pixel):
+    """pixel(x, y) -> (r, g, b, a) floats 0..1, y = 0 at the top. 8-bit RGBA, no filter."""
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        for x in range(w):
+            raw += bytes(clamp8(v) for v in pixel(x, y))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+
+    with open(path, "wb") as f:
+        f.write(bytes.fromhex("89504e470d0a1a0a"))  # PNG signature
+        f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)))
+        f.write(chunk(b"IDAT", zlib.compress(bytes(raw), 9)))
+        f.write(chunk(b"IEND", b""))
+    print("%-12s %3dx%-3d %7d bytes" % (os.path.basename(path), w, h, os.path.getsize(path)))
 
 
 def clamp8(v):
@@ -172,6 +197,25 @@ def logo_pixel(size):
     return pixel
 
 
+# --- CurseForge logo: the puzzle piece on the window's dark plate, with a soft glow ----------
+
+def page_logo_pixel(size):
+    plate = (0.065, 0.058, 0.048)   # Theme.lua: color.window
+    glow = (1.00, 0.80, 0.40)       # Theme.lua: color.accent
+    inset = round(size * 0.075)
+    piece = logo_pixel(size - 2 * inset)
+    c = size / 2
+
+    def pixel(x, y):
+        d = math.hypot(x + 0.5 - c, y + 0.5 - c) / c
+        g = 0.16 * max(0.0, 1 - d) ** 2
+        bg = tuple(plate[i] + (glow[i] - plate[i]) * g for i in range(3))
+        fg = piece(x - inset, y - inset)
+        return tuple(bg[i] + (fg[i] - bg[i]) * fg[3] for i in range(3)) + (1,)
+
+    return pixel
+
+
 # --- header banner: rows of small tiles fading in from the left -----------------------------
 
 def banner_pixel(w, h):
@@ -209,6 +253,7 @@ def main():
     write_tga("glow", 64, 16, white(glow_line(64, 16), 64, 16))
     write_tga("logo", 64, 64, logo_pixel(64))
     write_tga("banner", 512, 64, banner_pixel(512, 64))
+    write_png(os.path.join(DOCS, "curseforge-logo.png"), 400, 400, page_logo_pixel(400))
 
 
 if __name__ == "__main__":

@@ -84,7 +84,7 @@ AllExtensions\      the addon (this folder is what gets installed and uploaded)
   Libs\             LibStub, CallbackHandler-1.0, LibDataBroker-1.1
 tests\              offline tests and a preview renderer
 tools\              asset generator, build, install and release scripts
-docs\               the CurseForge project description
+docs\               the CurseForge project description and logo
 dist\               build output (zip, preview pictures)
 legacy\             the standalone addons this grew out of, as they were (two of them,
                     TitanGoldRate and RXPTooltipGuard, were not carried over); local only, not in git
