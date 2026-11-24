@@ -1,56 +1,49 @@
-# AllExtensions
+Extensions for **RestedXP Guides** and **Almanac**, plus Group Finder and gamepad options, for World of Warcraft: Forever.
 
-Extensions for **RestedXP Guides** and **Almanac**, plus quality-of-life helpers, in one window. For World of Warcraft: Forever.
-
-Open or close the window with `/ae` or the minimap button. AllExtensions stays quiet in chat.
+Open or close the window with `/ae` or the minimap button. You can also set a key under **Key Bindings > AllExtensions**.
 
 ## RestedXP
 
-Needs RestedXP Guides loaded. Integrations include Questie for quest chain data and map icons, and Shortest Path Forever for routes. With Almanac loaded, middle-click a quest row in a guide panel or a Questie quest icon to open its chain.
+Needs RestedXP Guides loaded. Questie provides quest chain data and map icons. With Almanac loaded, middle-click a quest row in a guide panel or a Questie quest icon to open its chain.
 
-- **Quest tracker.** Track only step quests as the guide moves, or track all quests. In step quests mode, your tracking choices last until you switch modes. In all quests mode, quests you untrack stay untracked. **Reset quest choices** clears your tracking and Keep choices.
-- **Missing quests.** See step quests missing from your quest log and what to do next. Click a row with a known location to route there. AllExtensions tries Shortest Path Forever, then TomTom, then the game's map pin. The circle can skip the quest in the guide straight away.
+- **Quest tracker.** Track step quests as the guide moves, or track all quests. In step quests mode, your tracking choices reset when you switch modes or change guides. In all quests mode, quests you untrack stay untracked while they remain in your quest log. **Reset quest choices** clears your tracking and keep choices.
+- **Missing quests.** See which step quests are missing, which earlier quests you still need, and what to do next. Click a row with a known location to route there. If Shortest Path Forever can't start the route, AllExtensions uses TomTom if available or places a map pin if the game supports it. The circle skips the quest in the guide where possible, without asking first. If the quest can't be fully skipped, the row is hidden until the step changes.
 - **Quests not needed.** Review quests in your quest log that the guide doesn't need later. Finished and dungeon quests stay off the list. Click a row to abandon its quest or its circle to keep it. Abandon and Abandon all ask first.
-- **Mark quests needed later.** See which guide step needs a quest or its chain in NPC quest lists, quest details, Questie tooltips and Almanac. You can also mark Questie's map and minimap `!` icons.
-- **Hide lower-level quest icons.** Hide Questie's map and minimap `!` icons for quests below your level that the guide doesn't need later. The filter leaves dungeon quest icons visible.
+- **Mark quests needed later.** See which guide and step need a quest or its chain in NPC quest lists, quest details, Questie tooltips, and Almanac. You can also mark Questie's map and minimap `!` icons.
+- **Hide lower-level quest icons.** Hide Questie's map and minimap `!` icons for lower-level quests the guide doesn't need later. The filter leaves dungeon quest icons alone.
+
+**Quests not needed**, the marks, and the map filter check the rest of your guide and later guides in the same group. They account for quest chains when chain data is available.
 
 ## Almanac
 
 Needs Almanac loaded. Routing needs the Shortest Path Forever integration.
 
-Alt-click a quest to route to it, or select Ctrl-click in the Almanac module. The quest tooltip shows the destination or says why you can't route there. The route looks for where you pick up the quest, turn it in or do its objective. It can use another known location if the first is missing.
+Alt-click a quest in Almanac's list to route to it, or select Ctrl-click in the Almanac module. The tooltip shows the destination or says why you can't route there. The destination depends on whether you need to pick up the quest, finish its objective, or turn it in. The route can use another known location if the first is missing.
 
 ## Quality of Life
 
 Needs no other addon.
 
-- **Loot competition in the Group Finder.** Each listing shows how much the group competes with you for loot. The listing's tooltip names who competes and for what.
-- **Keep gamepad input off.** Turns off gamepad input now and at startup. Use it if a virtual controller makes the game turn on gamepad input. Leave it off if you play with a gamepad.
+- **Loot competition in the Group Finder.** A colored armor icon estimates loot competition from class, armor type, and main stat. Hover over the icon or listing to see who may compete and for what. The rating appears on other listings when member data is available.
+- **Keep gamepad input off.** Turns off gamepad input now and at startup. The option starts off. Turn it on if a virtual controller makes the game turn on gamepad input. Leave it off if you play with a gamepad.
 
 ## Settings
 
-Change the window size, show or hide the minimap button, or hide modules marked Not installed or Not loaded.
+Change the window size, show or hide the minimap button, or hide modules marked **Not installed** or **Not loaded**.
+
+Use **Reload now** after turning a module on or off. Individual options apply without a reload.
 
 ## Commands
 
-- `/ae` opens or closes the window. `/ae rxp`, `/ae almanac` and `/ae qol` open modules. `/ae settings` opens Settings.
-- `/ae minimap` shows or hides the minimap button. Add `on` or `off` to set it. `/ae reset` centers the window at normal size.
-- While RestedXP is running, `/ae rxp focus` switches between step quests and all quests. `/ae rxpfocus`, `/ae focus` and `/rxpfocus` do the same. `/ae rxp reset` clears your choices about which quests to track, untrack or keep.
-- Set a key for the window under Key Bindings > AllExtensions.
-
-## Good to know
-
-- Reload after turning a module on or off. The window offers a Reload now button. Individual options need no reload.
-- If a standalone addon this replaces is loaded, the matching module stays off. Disable the standalone addon in the AddOns list and reload.
-- AllExtensions leaves other addons' files as they are. Updates to those addons can affect the features that use them.
-- Written against RestedXP Guides 4.11.38, Almanac 1.0.1, Shortest Path Forever 1.43.14 and Questie 12.12.0.
+- `/ae` opens or closes the window. `/ae rxp`, `/ae almanac` and `/ae qol` open those modules when they're shown. `/ae settings` opens Settings.
+- `/ae minimap` shows or hides the minimap button. `/ae reset` centers the window at normal size.
+- While the RestedXP module is running, `/ae rxp focus` switches between step quests and all quests, and `/ae rxp reset` clears your quest choices.
 
 ## Credits
 
 - The window's look follows OneForAll by Smoergi. No code or artwork was taken from it.
 - The Group Finder loot rules are modeled on BetterGroupFinder by Ibona93.
-- Libraries: LibStub, CallbackHandler-1.0, LibDataBroker-1.1.
 
-AllExtensions is not affiliated with the authors of RestedXP Guides, Almanac, Questie or Shortest Path Forever.
+AllExtensions is not affiliated with the authors of RestedXP Guides, Almanac, Questie or Shortest Path Forever and changes none of their files. Updates to those addons can affect the features that use them.
 
-License: MIT.
+Released under the MIT license.
