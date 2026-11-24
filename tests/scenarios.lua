@@ -1158,6 +1158,45 @@ function Scenarios.integration_waits()
     noErrors("integration waits")
 end
 
+-- A fork of an integration: the same rule as for a module. The one in use keeps running, and
+-- its section offers the choice.
+function Scenarios.integration_fork()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    S.Install("AllExtensions_TestKit_Other_Fork")
+    AllExtensionsDB = { version = 2, modules = { kit = { integrations = { other = {
+        source = "AllExtensions_TestKit_Other", features = { marks = false },
+    } } } } }
+    local loaded = {}
+    TestKit = function(M) M:Feature({ id = "panel", label = "Panel" }) end
+    TestKitOther = function(I, addon)
+        loaded[#loaded + 1] = addon
+        I:Feature({ id = "marks", label = "Marks" })
+    end
+    TestKitOtherFork = function(I, addon)
+        loaded[#loaded + 1] = addon
+        I:Feature({ id = "marks", label = "Marks, improved" })
+    end
+    local AE = start({ Other = "2.0" })
+    local other = AE.modules.kit.integrationById.other
+    eq(#other.sources, 2, "both folders offer the integration")
+    eq(#AE.modules.kit.integrations, 1, "which is still one integration")
+    eq(table.concat(loaded, ", "), "AllExtensions_TestKit_Other", "the one in use runs, and only that one")
+    eq(other.featureById.marks.running, false, "with the state the player had")
+
+    AE:Open("kit")
+    local page = window().pages.kit
+    local row = rowByLabel(page, "Source")
+    row.drop:Click()
+    row.spec.set("AllExtensions_TestKit_Other_Fork")
+    eq(AllExtensionsDB.modules.kit.integrations.other.source, "AllExtensions_TestKit_Other_Fork", "the choice is saved")
+    check(window().reloadBar:IsShown(), "the other folder runs after a reload")
+    eq(other.loadedSource.addon, "AllExtensions_TestKit_Other", "until then the loaded one keeps running")
+    rowByLabel(window().pages.kit, "Source").spec.set("AllExtensions_TestKit_Other")
+    check(not window().reloadBar:IsShown(), "choosing the loaded one again: no reload needed")
+    noErrors("integration fork")
+end
+
 ---------------------------------------------------------------------------------------------
 -- Shared jobs
 ---------------------------------------------------------------------------------------------

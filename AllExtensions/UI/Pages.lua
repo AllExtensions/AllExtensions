@@ -449,6 +449,17 @@ end
 -- Module page
 ---------------------------------------------------------------------------------------------
 
+-- The folders that offer a module or an integration, as a dropdown's options.
+local function SourceOptions(unit)
+    local options = {}
+    for i, source in ipairs(unit.sources) do
+        options[i] = { key = source.addon, label = source.addon }
+    end
+    return options
+end
+
+local SOURCE_TIP = "Choose the addon folder for this %s. If the window shows Reload now, click it to use the new source. The new source keeps saved values it supports for the same settings."
+
 -- "By Oldkisik, version 1.2.0"
 local function SourceLine(source)
     local parts = {}
@@ -485,13 +496,9 @@ function Pages.Module(parent, module)
     -- Several folders offer this module (forks): which one runs.
     if #module.sources > 1 then
         card:Caption("SOURCE")
-        local options = {}
-        for i, source in ipairs(module.sources) do
-            options[i] = { key = source.addon, label = source.addon }
-        end
-        local drop = W.Dropdown(card, S.cardW - 2 * PAD, options, function(addon) Units.SetSource(module, addon) end)
+        local drop = W.Dropdown(card, S.cardW - 2 * PAD, SourceOptions(module), function(addon) Units.SetSource(module, addon) end)
         card:Add(drop, 8, 22)
-        W.Tip(drop, "Source", "The addon folder this module runs from. Another folder with the same module is a fork of it. Your settings stay. A change takes effect after a reload.")
+        W.Tip(drop, "Source", SOURCE_TIP:format("module"))
         page.source = drop
         refresh[#refresh + 1] = function() drop:SetValue(module.source.addon) end
     end
@@ -505,6 +512,8 @@ function Pages.Module(parent, module)
             refresh[#refresh + 1] = function()
                 if integration.state == "off" then
                     light:Set(C.idle, "Off")
+                elseif integration.state == "error" or integration.state == "outdated" or integration.state == "conflict" then
+                    light:Set(StateOf(integration)) -- its addon is there, and still it does not run
                 elseif integration.addon then
                     light:Set(AddOnWord(AE.AddOnState(integration.addon)))
                 else
@@ -513,12 +522,19 @@ function Pages.Module(parent, module)
             end
         end
     end
-    -- The shared jobs it asks, and who answers them now. A job this AllExtensions does not
-    -- know (the module is for a newer one) is left out.
-    local jobs = {}
-    for _, name in ipairs(module.uses) do
-        if Jobs.Get(name) then jobs[#jobs + 1] = Jobs.Get(name) end
+    -- The shared jobs the module and its integrations ask, and who answers them now. A job
+    -- this AllExtensions does not know (the module is for a newer one) is left out.
+    local jobs, listed = {}, {}
+    local function add(names)
+        for _, name in ipairs(names) do
+            if Jobs.Get(name) and not listed[name] then
+                listed[name] = true
+                jobs[#jobs + 1] = Jobs.Get(name)
+            end
+        end
     end
+    add(module.uses)
+    for _, integration in ipairs(module.integrations) do add(integration.uses) end
     if #jobs > 0 then
         card:Caption("USES")
         for i, job in ipairs(jobs) do
@@ -550,6 +566,17 @@ function Pages.Module(parent, module)
             local list = UnitRows(integration)
             local notice = IntegrationNotice(integration)
             if notice then table.insert(list, 1, { kind = "note", text = notice }) end
+            -- Several folders offer this integration (forks): which one runs.
+            if #integration.sources > 1 then
+                table.insert(list, 1, {
+                    kind = "choice", label = "Source", width = 230,
+                    desc = "Chooses which addon folder runs this integration.",
+                    tip = SOURCE_TIP:format("integration"),
+                    options = SourceOptions(integration),
+                    get = function() return integration.source.addon end,
+                    set = function(addon) Units.SetSource(integration, addon) end,
+                })
+            end
             groups[#groups + 1] = {
                 title = integration.label, rows = list,
                 head = function(head)
