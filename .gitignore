@@ -7,3 +7,5 @@ dist/
 # The standalone addons this grew out of: kept on disk, not in the repo.
 legacy/
 
+# Python leaves these next to the test scripts.
+__pycache__/
