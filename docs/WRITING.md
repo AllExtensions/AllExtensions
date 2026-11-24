@@ -1,7 +1,8 @@
 # Writing rules
 
 Written 2026-11-22. They hold for every text a player or a visitor reads: the strings in the
-game, the TOC notes, the CurseForge description, the changelog and the README.
+game, the TOC notes, the CurseForge description, the changelog and the README. The glossary
+also holds for what module authors read (`docs\MODULES.md`).
 
 - One word per thing, in the game and in every document. The glossary and the terms table
   below say which word.
@@ -12,8 +13,12 @@ game, the TOC notes, the CurseForge description, the changelog and the README.
 
 | Term | Meaning |
 | --- | --- |
-| **Module** | What every tab is: a set of features with its own tab in the window and its own master switch. RestedXP, Almanac and Quality of Life are modules. The gear tab, Settings, is not a module. |
-| **Integration** | Another addon a module works with: Questie, Shortest Path Forever, TomTom and the like. A module's card lists them under INTEGRATIONS. The addon a module extends (RestedXP Guides, Almanac) is that module's own addon, not an integration. |
+| **Module** | What every tab is: a set of features with its own tab in the window and its own master switch. RestedXP, Almanac and Quality of Life are modules. The gear tab, Settings, is not a module. Each module is an addon folder of its own. |
+| **Integration** | An addon folder that connects one module to another addon. It has its own section and switch on the module's page. The module's card lists it under INTEGRATIONS. The addon a module extends (RestedXP Guides, Almanac) is that module's own addon, not an integration. An addon that only answers a shared job is not one either. |
+| **Feature** | Something a module or integration does. It is on or off. A base feature has no switch. |
+| **Setting** | A choice or number used by a module, integration, or feature. Use a feature for on or off. |
+| **Shared job** | A job the core handles for modules, such as routes or quest data. A module's card lists its shared jobs under USES. |
+| **Source** | An addon folder that offers a module or integration. One source runs at a time. The Source dropdown chooses the folder. |
 | **Tab** | Only the control at the top of the window. What runs, is turned on or off, needs an addon or is hidden is the module. |
 | **Current steps** | The guide's current step and the side steps that run with it. |
 | **Step quests** | The quests the current steps need. The other tracking mode is "all quests". |
@@ -49,10 +54,10 @@ game, the TOC notes, the CurseForge description, the changelog and the README.
 
 | Text | Rule | Example |
 | --- | --- | --- |
-| Label | Sentence case, no period. A switch label reads right with the switch on and off. A row indented under a parent switch names the thing it shows. | `Enable module`, `Missing quests` |
+| Label | Sentence case, no period. A switch label reads right with the switch on and off. A row indented under a parent switch names the thing it shows. A feature's label is a switch label; a setting's label names the value. | `Enable module`, `Missing quests`, `Key to hold` |
 | Line under a label | One sentence that says what happens. It is one line and gets cut off: about 90 characters for a plain switch, 85 when indented, 75 beside a button, 60 beside a dropdown. | `Centers the window at normal size.` |
 | Tooltip | The details and the exceptions the player needs to act. Two to four short sentences. | `Leave it off if you play with a gamepad.` |
-| Card of a module | The description stays general. A bullet is one line of at most 38 characters. Nothing lists the modules by hand: they come from the registry. | `Filter for lower-level quest icons` |
+| Card of a module | The description is the `## Notes:` line of the module's TOC and stays general: one or two sentences. Nothing lists the modules by hand: they come from the addon folders. | `Route to quests in Almanac's list.` |
 | Command summary | Starts with a capital verb, no period, one line of about 40 characters. | `Open a module` |
 | Mouse hint | The input, a colon, a lowercase action, no period. | `Right-click: open quest details` |
 | Status | A short fragment in sentence case, no period. | `Not loaded` |
