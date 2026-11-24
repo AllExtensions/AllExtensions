@@ -33,6 +33,21 @@ _G.WowStub = stub
 local unpack = unpack
 
 ---------------------------------------------------------------------------------------------
+-- The contract: a module's hooks, timers and events go through its feature's handle, so the
+-- core can cut them when the feature is off. The game cannot refuse a direct call; this
+-- stand-in writes it down (stub.bypassed), and the runner fails on it.
+---------------------------------------------------------------------------------------------
+
+stub.bypassed = {} -- "<addon folder>: <what it called>" -> true
+
+-- level: how far up the caller of the stand-in's function is (2: the code that called it).
+local function direct(what, level)
+    local info = debug.getinfo((level or 2) + 1, "S")
+    local addon = info and tostring(info.source):match("^@([^\\/]+)[\\/]")
+    if addon and addon ~= "AllExtensions" then stub.bypassed[addon .. ": " .. what] = true end
+end
+
+---------------------------------------------------------------------------------------------
 -- Argument checks
 ---------------------------------------------------------------------------------------------
 
@@ -322,16 +337,18 @@ end
 function Frame:GetScript(name) return self._scripts[name] end
 function Frame:HasScript(name) return SCRIPTS[name] or false end
 function Frame:HookScript(name, fn)
+    direct("HookScript")
     if not SCRIPTS[name] then error("HookScript: unknown script " .. tostring(name), 2) end
     if type(fn) ~= "function" then error("HookScript: function expected", 2) end
     local old = self._scripts[name]
     self._scripts[name] = old and function(...) old(...) fn(...) end or fn
 end
 function Frame:RegisterEvent(event)
+    direct("RegisterEvent")
     if type(event) ~= "string" then error("RegisterEvent: string expected", 2) end
     self._events[event] = true
 end
-function Frame:RegisterUnitEvent(event) self._events[event] = true end
+function Frame:RegisterUnitEvent(event) direct("RegisterUnitEvent") self._events[event] = true end
 function Frame:UnregisterEvent(event) self._events[event] = nil end
 function Frame:UnregisterAllEvents() self._events = {} end
 function Frame:IsEventRegistered(event) return self._events[event] or false end
@@ -626,6 +643,7 @@ end
 function securecallfunction(fn, ...) return fn(...) end
 function geterrorhandler() return function(err) stub.errors[#stub.errors + 1] = tostring(err) end end
 function hooksecurefunc(a, b, c)
+    direct("hooksecurefunc")
     local tbl, name, fn = a, b, c
     if type(a) == "string" then tbl, name, fn = _G, a, b end
     local old = tbl[name]
@@ -774,11 +792,13 @@ end
 
 C_Timer = {}
 function C_Timer.After(delay, fn)
+    direct("C_Timer.After")
     num(delay, "C_Timer.After delay")
     if type(fn) ~= "function" then error("C_Timer.After: function expected", 2) end
     stub.timers[#stub.timers + 1] = { at = stub.now + delay, fn = fn }
 end
 function C_Timer.NewTicker(period, fn)
+    direct("C_Timer.NewTicker")
     num(period, "C_Timer.NewTicker period")
     local ticker = { at = stub.now + period, fn = fn, period = period }
     function ticker:Cancel() self.cancelled = true end

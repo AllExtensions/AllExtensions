@@ -10,7 +10,9 @@ for the game. The stand-in knows every addon folder of this repository: the ones
 only when a scenario installs them. Folders are loaded from their own TOC, in TOC order, when
 the game would load them: AllExtensions at login, a module when AllExtensions asks for it. The
 stand-in is strict about widget methods and argument types, so typos and nil arguments fail
-here.
+here. It also writes down every hook, timer and event a module sets up directly instead of
+through its feature's handle, and the run fails on those: the core could not cut them when
+the feature is turned off.
 
 It cannot check how the window looks or whether another addon's internals still match what a
 module expects. That needs the game.
@@ -107,10 +109,10 @@ def run(name, scenarios_source):
     try:
         g.Scenarios[name]()
     except Exception as exc:  # a Lua error
-        return 0, ["error: %s" % exc], set()
+        return 0, ["error: %s" % exc], set(), set()
     passed, failed = g.Results.passed, [g.Results.failed[i] for i in range(1, len(g.Results.failed) + 1)]
     undefined = {str(k) for k in stub.undefined.keys()} - OPTIONAL_GLOBALS
-    return passed, failed, undefined
+    return passed, failed, undefined, {str(k) for k in stub.bypassed.keys()}
 
 
 def main():
@@ -120,22 +122,28 @@ def main():
     probe.execute("WowStub = {}")
     probe.execute(source)
     names = sorted(str(k) for k in probe.globals().Scenarios.keys())
-    total_passed, total_failed, all_undefined = 0, 0, set()
+    total_passed, total_failed, all_undefined, all_bypassed = 0, 0, set(), set()
     for name in names:
         if only and only not in name:
             continue
-        passed, failed, undefined = run(name, source)
+        passed, failed, undefined, bypassed = run(name, source)
         total_passed += passed
         total_failed += len(failed)
         all_undefined |= undefined
+        all_bypassed |= bypassed
         print("%-28s %3d passed%s" % (name, passed, "" if not failed else ", %d FAILED" % len(failed)))
         for line in failed:
             print("    " + line)
     if all_undefined:
         print("\nGlobals read that the stand-in does not have (a typo, or optional API to add to OPTIONAL_GLOBALS):")
         print("    " + ", ".join(sorted(all_undefined)))
+    if all_bypassed:
+        print("\nCalled directly by a module or an integration. The core cannot cut these when a feature is")
+        print("turned off: use the feature's handle (f:Hook, f:HookScript, f:After, f:Ticker, f:Event).")
+        for line in sorted(all_bypassed):
+            print("    " + line)
     print("\n%d checks passed, %d failed" % (total_passed, total_failed))
-    return 1 if total_failed or all_undefined else 0
+    return 1 if total_failed or all_undefined or all_bypassed else 0
 
 
 if __name__ == "__main__":
