@@ -513,13 +513,18 @@ function Pages.Module(parent, module)
             end
         end
     end
-    if #module.uses > 0 then
+    -- The shared jobs it asks, and who answers them now. A job this AllExtensions does not
+    -- know (the module is for a newer one) is left out.
+    local jobs = {}
+    for _, name in ipairs(module.uses) do
+        if Jobs.Get(name) then jobs[#jobs + 1] = Jobs.Get(name) end
+    end
+    if #jobs > 0 then
         card:Caption("USES")
-        for i, name in ipairs(module.uses) do
-            local job = Jobs.Get(name)
+        for i, job in ipairs(jobs) do
             local light = card:Light(job.title, i == 1 and 8 or 4)
             refresh[#refresh + 1] = function()
-                local who, state = Jobs.Status(name)
+                local who, state = Jobs.Status(job.name)
                 light:SetName(job.title .. ": " .. (who or "none"))
                 light:Set(AddOnWord(state))
             end
