@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: AllExtensions: Test kit, forked
+## Notes: Another folder with the same module.
+## Author: Forker
+## Version: 0.2
+## LoadOnDemand: 1
+## Dependencies: AllExtensions
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: kit
+## X-AllExtensions-Name: Kit fork
+
+Main.lua

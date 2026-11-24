@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: AllExtensions: Example for RestedXP Guides
+## Notes: An example integration: adds your guide's name to the Example module's level note.
+## Author: Your name
+## Version: 1.0.0
+## LoadOnDemand: 1
+## Dependencies: AllExtensions, RXPGuides
+## X-AllExtensions-API: 1
+## X-AllExtensions-Integration: rxp
+## X-AllExtensions-Module: example
+## X-AllExtensions-Addon: RXPGuides
+## X-AllExtensions-AddonTitle: RestedXP Guides
+## X-License: MIT
+## X-Website: https://github.com/you/AllExtensions_Example
+
+Guide.lua

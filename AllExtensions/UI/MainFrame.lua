@@ -144,21 +144,32 @@ local function FirstTab()
     local last = AE.db.ui.lastTab
     if last and tabs[last] and tabs[last]:IsShown() then return last end
     for _, mod in ipairs(AE.order) do
-        if TabShown(mod) and mod.state == "active" then return mod.key end
+        if TabShown(mod) and mod.state == "active" then return mod.id end
     end
     for _, mod in ipairs(AE.order) do
-        if TabShown(mod) then return mod.key end
+        if TabShown(mod) then return mod.id end
     end
     return "settings"
 end
 
+-- A module's page is drawn from what the module declared and where it stands. When that
+-- changes (it was turned on, an integration loaded), the page is built again; frames cannot be
+-- deleted, so the old one stays hidden.
 local function EnsurePage(key)
-    if pages[key] then return pages[key] end
-    local page
+    local page, module = pages[key], AE.modules[key]
+    local scrolled
+    if page and module and page.version ~= module.version then
+        scrolled = page.scroll and page.scroll:GetVerticalScroll()
+        page:Hide()
+        pages[key], page = nil, nil
+    end
+    if page then return page end
     if key == "settings" then
         page = Pages.Settings(content)
-    elseif AE.modules[key] then
-        page = Pages.Module(content, AE.modules[key])
+    elseif module then
+        page = Pages.Module(content, module)
+        page.version = module.version
+        if scrolled and page.scroll then page.scroll:ScrollTo(scrolled) end
     end
     if page then
         page:Hide()
@@ -182,7 +193,7 @@ function UI.LayoutTabs()
     if not frame then return end
     local x = S.inset
     for _, mod in ipairs(AE.order) do
-        local tab = tabs[mod.key]
+        local tab = tabs[mod.id]
         tab:ClearAllPoints()
         if TabShown(mod) then
             local width = tab:ContentWidth() + 30
@@ -274,15 +285,15 @@ local function Build()
         tabs[key] = tab
     end
     for _, mod in ipairs(AE.order) do
-        local tab = NewTab(mod.tab, AE.ModuleIcon(mod))
+        local tab = NewTab(mod.label, AE.ModuleIcon(mod))
         W.Tip(tab, function()
             if TabUsable(mod) then return nil end
-            return mod.tab
+            return mod.label
         end, function()
-            return (mod.addonTitle or mod.tab) .. (mod.state == "missing" and " is not installed." or " is not loaded.")
+            return (mod.addonTitle or mod.label) .. (mod.state == "missing" and " is not installed." or " is not loaded.")
         end,
             function(tooltip, self) tooltip:SetOwner(self, "ANCHOR_TOP") end)
-        addTab(mod.key, tab)
+        addTab(mod.id, tab)
     end
     local gear = NewTab("Settings", Tex("gear"), true)
     W.Tip(gear, "Settings", nil, function(tooltip, self) tooltip:SetOwner(self, "ANCHOR_TOP") end)
@@ -301,7 +312,8 @@ local function Build()
     version:SetPoint("BOTTOMRIGHT", -18, 8)
     version:SetText("Version " .. AE.version)
 
-    -- shown while a tab was switched on or off: that only takes effect at the next load
+    -- shown while a module runs from another folder than the one chosen: code is only
+    -- swapped at the next load
     reloadBar = CreateFrame("Frame", nil, frame)
     reloadBar:SetSize(420, 22)
     reloadBar:SetPoint("BOTTOM", 0, 3)
@@ -326,7 +338,11 @@ end
 function UI.Refresh()
     if not (frame and frame:IsShown()) then return end
     reloadBar:SetShown(AE:NeedsReload())
-    if active and pages[active] then pages[active]:Refresh() end
+    local page = active and EnsurePage(active)
+    if page then
+        page:Show()
+        page:Refresh()
+    end
 end
 
 function UI.Open(key)

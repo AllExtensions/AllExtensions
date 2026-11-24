@@ -1,9 +1,10 @@
--- Almanac: Alt-click (or Ctrl-click) a quest in Almanac's list to travel to it with Shortest
--- Path Forever.
+-- Almanac: Alt-click (or Ctrl-click) a quest in Almanac's list to route to it.
 --
--- It changes none of Almanac's or Shortest Path's files. It reads the "Starts" and "Ends" lines
--- Almanac writes into its own quest tooltip ("Gryan Stoutmantle, Westfall (56.3, 47.5)") and
--- hands them to Shortest Path's "/path way" command, the same line you would type by hand.
+-- It changes none of Almanac's files. It reads the "Starts" and "Ends" lines Almanac writes
+-- into its own quest tooltip ("Gryan Stoutmantle, Westfall (56.3, 47.5)") and hands the place
+-- to the shared route job (M:Job("route")), which passes it to Shortest Path Forever, TomTom
+-- or the game's map pin. Almanac names a zone, not a map: a place known only by its zone's
+-- name needs Shortest Path Forever when the game cannot say which map that is.
 --
 -- Where the click goes:
 --   a quest you do not have      -> who starts it
@@ -17,11 +18,24 @@
 --
 -- It never writes to chat: the tooltip line says where the click goes, or why it cannot.
 
-local _, AE = ...
+local ADDON = ...
+local M = AllExtensions:Module(ADDON)
+local route = M:Job("route")
 
-AE:ModulePart("almanac", function(ns, mod)
-    local db = ns.db
+do
+    -- 1.0.0 kept the key in the module's own table. It is the starting value, once.
+    local was = M.data.modifier
+    M.data.modifier = nil
 
+    M:Setting({
+        id = "modifier", kind = "choice", label = "Key to hold", width = 110,
+        desc = "Almanac already uses Shift to link quests in chat.",
+        options = { { key = "ALT", label = "Alt" }, { key = "CTRL", label = "Ctrl" } },
+        default = was == "CTRL" and "CTRL" or "ALT",
+    })
+    M:Note("Quest outside your quest log: route to where you pick it up.")
+    M:Note("Finished quest in your quest log: route to where you turn it in.")
+    M:Note("Unfinished quest in your quest log: route to its objective. If the map has no objective location, the route can go to the turn-in or pickup location.")
     local KEYS = {
         ALT = { hint = "Alt-click", down = IsAltKeyDown },
         CTRL = { hint = "Ctrl-click", down = IsControlKeyDown },
@@ -30,11 +44,11 @@ AE:ModulePart("almanac", function(ns, mod)
     local BLUE = { 0.4, 0.8, 1 }
     local GREY = { 0.6, 0.6, 0.6 }
 
-    local wrappers = setmetatable({}, { __mode = "k" }) -- row -> the click script set here
+    local routes -- the handle of the module's one feature, at the end of this file
     local lastID, lastSpots -- the quest tooltip read last
 
     local function Key()
-        return KEYS[db.modifier] or KEYS.ALT
+        return KEYS[M.settings.modifier]
     end
 
     local function IsOurLine(label)
@@ -44,10 +58,6 @@ AE:ModulePart("almanac", function(ns, mod)
         return false
     end
 
-    -- Shortest Path Forever's /path command, while it is loaded.
-    local function PathCommand()
-        return SlashCmdList and SlashCmdList.SHORTESTPATHFOREVER
-    end
 
     -- The Almanac quest row a tooltip belongs to, or nil.
     local function AlmanacRow(owner)
@@ -78,10 +88,11 @@ AE:ModulePart("almanac", function(ns, mod)
                 spots.hinted = true
             elseif (label == "Starts" or label == "Ends") and right and right:IsShown() then
                 local who, zone, x, y = (right:GetText() or ""):match(PLACE)
+                x, y = tonumber(x), tonumber(y)
                 local key = label == "Starts" and "start" or "finish"
                 local held = spots[key]
-                if zone and (not held or (zone == here and held.zone ~= here)) then
-                    spots[key] = { name = who, zone = zone, x = tonumber(x), y = tonumber(y) }
+                if zone and x and y and (not held or (zone == here and held.zone ~= here)) then
+                    spots[key] = { name = who, zone = zone, x = x / 100, y = y / 100 }
                 end
             end
         end
@@ -105,7 +116,7 @@ AE:ModulePart("almanac", function(ns, mod)
             for _, map in ipairs(maps) do
                 for _, quest in ipairs(C_QuestLog.GetQuestsOnMap(map) or {}) do
                     if quest.questID == id and quest.x and quest.y and (quest.x ~= 0 or quest.y ~= 0) then
-                        return { map = map, x = quest.x * 100, y = quest.y * 100 }
+                        return { map = map, x = quest.x, y = quest.y }
                     end
                 end
             end
@@ -113,7 +124,7 @@ AE:ModulePart("almanac", function(ns, mod)
         if C_QuestLog.GetNextWaypoint then
             local map, x, y = C_QuestLog.GetNextWaypoint(id)
             if map and x and y and (x ~= 0 or y ~= 0) then
-                return { map = map, x = x * 100, y = y * 100 }
+                return { map = map, x = x, y = y }
             end
         end
         return nil
@@ -146,37 +157,29 @@ AE:ModulePart("almanac", function(ns, mod)
         return nil
     end
 
-    -- Without Shortest Path or a known spot this does nothing; the tooltip line already says why.
+    -- Without a known spot or anyone to route there this does nothing; the tooltip line
+    -- already says why.
     local function Go(row)
-        local command = PathCommand()
         local id = row.questID
         local spots = GameTooltip:IsOwned(row) and ReadTooltip(GameTooltip) or (lastID == id and lastSpots) or {}
         local spot = Destination(id, spots)
-        if not (command and spot) then
-            return
+        if spot then
+            route.Start({ map = spot.map, zone = spot.zone, x = spot.x, y = spot.y, title = spot.name })
         end
-        local where = spot.map and ("#" .. spot.map) or spot.zone
-        command(("way %s %.2f %.2f %s"):format(where, spot.x, spot.y, spot.name or ""))
     end
 
-    -- The modifier click on a quest row travels; every other click stays Almanac's own.
+    -- The modifier click on a quest row routes; every other click stays Almanac's own.
     local function Wrap(row)
-        local own = row:GetScript("OnClick")
-        if not own or own == wrappers[row] then
+        if not row:GetScript("OnClick") then
             return
         end
-        local function OnClick(self, ...)
+        routes:WrapScript(row, "OnClick", function(own, self, ...)
             if Key().down() and type(self.questID) == "number" then
-                local ok, problem = pcall(Go, self)
-                if not ok then
-                    AE.Note("almanac route", problem)
-                end
+                Go(self)
                 return
             end
             return own(self, ...)
-        end
-        wrappers[row] = OnClick
-        row:SetScript("OnClick", OnClick)
+        end)
     end
 
     -- Each Almanac quest tooltip gets one line saying where the click goes.
@@ -193,40 +196,27 @@ AE:ModulePart("almanac", function(ns, mod)
         end
         local hint = Key().hint
         local text, color
-        if not PathCommand() then
+        local spot, words = Destination(row.questID, spots)
+        if not spot then
+            text, color = hint .. ": quest location unknown", GREY
+        elseif not route.Provider(spot) then
+            -- only a zone's name is known, and nobody loaded can route by that
             text, color = hint .. ": needs Shortest Path Forever", GREY
         else
-            local spot, words = Destination(row.questID, spots)
-            if spot then
-                text, color = hint .. ": " .. words, BLUE
-            else
-                text, color = hint .. ": quest location unknown", GREY
-            end
+            text, color = hint .. ": " .. words, BLUE
         end
         tooltip:AddLine(text, color[1], color[2], color[3], true)
         tooltip:Show()
     end
 
-    hooksecurefunc(GameTooltip, "Show", function(tooltip)
-        local ok, problem = pcall(OnTooltipShown, tooltip)
-        if not ok then
-            AE.Note("almanac tooltip", problem)
-        end
-    end)
-
-    -- The module's own switch turns routing on and off: it is all the module does.
-    mod:AddGroup("Quest routes", {
-        {
-            kind = "choice", label = "Key to hold", width = 110,
-            desc = "Almanac already uses Shift to link quests in chat.",
-            options = { { key = "ALT", label = "Alt" }, { key = "CTRL", label = "Ctrl" } },
-            get = function() return KEYS[db.modifier] and db.modifier or "ALT" end,
-            set = function(key) db.modifier = key end,
-        },
+    -- The module's own switch turns routing on and off: it is all the module does. So its
+    -- one feature has no switch of its own.
+    M:Feature({
+        id = "routes",
+        base = true,
+        start = function(f)
+            routes = f
+            f:Hook(GameTooltip, "Show", OnTooltipShown)
+        end,
     })
-    mod:AddGroup("Route destinations", {
-        { kind = "note", text = "Quest outside your quest log: route to where you pick it up." },
-        { kind = "note", text = "Finished quest in your quest log: route to where you turn it in." },
-        { kind = "note", text = "Unfinished quest in your quest log: route to its objective. If the map has no objective location, the route can go to the turn-in or pickup location." },
-    })
-end)
+end

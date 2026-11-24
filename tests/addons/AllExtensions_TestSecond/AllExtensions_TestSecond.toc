@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: AllExtensions: Second
+## Notes: A second module for the tests.
+## Author: Tester
+## Version: 0.1
+## LoadOnDemand: 1
+## Dependencies: AllExtensions
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: second
+## X-AllExtensions-Name: Second
+
+Main.lua

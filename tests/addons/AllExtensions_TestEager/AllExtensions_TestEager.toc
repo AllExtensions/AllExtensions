@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: AllExtensions: Eager
+## Notes: Not load on demand: the game loads it by itself.
+## Author: Tester
+## Version: 0.1
+## Dependencies: AllExtensions
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: eager
+## X-AllExtensions-Name: Eager
+
+Main.lua

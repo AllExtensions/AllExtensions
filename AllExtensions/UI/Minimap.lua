@@ -1,6 +1,6 @@
 -- Minimap button, and a launcher for broker displays (Titan Panel, ChocolateBar, ...).
 -- Left-click opens the window. Right-click runs the "quick action" of a running module, if one
--- offers it (mod.quick = { hint = "...", run = function() end }); otherwise it opens the window.
+-- offers it (M:Quick({ hint = "...", run = function() end })); otherwise it opens the window.
 -- None does right now (RestedXP's skip ahead is in `git stash`).
 
 local _, AE = ...
@@ -31,7 +31,7 @@ local function FillTooltip(tooltip)
     tooltip:AddLine("AllExtensions", 1, 1, 1)
     for _, mod in ipairs(AE.order) do
         local color, words = AE.Pages.StateOf(mod)
-        tooltip:AddDoubleLine(mod.tab, words, 0.9, 0.9, 0.9, color[1], color[2], color[3])
+        tooltip:AddDoubleLine(mod.label, words, 0.9, 0.9, 0.9, color[1], color[2], color[3])
     end
     tooltip:AddLine(" ")
     tooltip:AddLine("Click: open or close the window", 0.6, 0.6, 0.6)

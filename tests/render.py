@@ -3,8 +3,8 @@
     py -3 -m pip install lupa pillow
     py -3 tests/render.py [output folder]      default: dist/preview
 
-It loads the addon on the offline stand-in (tests/wowstub.lua), fakes the addons the tabs are
-for, opens each tab and draws what the addon laid out: our own textures as they are, the game's
+It loads the addon and its modules on the offline stand-in (tests/wowstub.lua, set up as in
+run_tests.py), fakes the addons the tabs are for, opens each tab and draws what was laid out: our own textures as they are, the game's
 icons as plain squares, text in a Windows font. Good for catching layout mistakes (overlaps,
 things running off an edge) before starting the game. It is not a screenshot: fonts and the
 game's own art differ.
@@ -17,19 +17,18 @@ import sys
 from lupa import lua51
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from run_tests import ROOT, TESTS, prepare, read
+
 ADDON = os.path.join(ROOT, "AllExtensions")
-TESTS = os.path.join(ROOT, "tests")
 FONT = r"C:\Windows\Fonts\georgia.ttf"
 MARGIN = 20
 
 SETUP = r'''
 local S = WowStub
 for name, version in pairs({ RXPGuides = "v4.11.38", Almanac = "1.0.1", ShortestPathForever = "1.43.14", Questie = "12.12.0" }) do
-    S.loaded[name] = true
+    S.installed[name] = true
     S.meta[name] = { Version = version }
 end
-S.meta.AllExtensions = { Version = "1.0.0", Author = "Oldkisik" }
 QuestieLoader = { ImportModule = function() return nil end }
 SlashCmdList.SHORTESTPATHFOREVER = function() end
 local frame = CreateFrame("Frame", "RXPFrame", UIParent, "BackdropTemplate")
@@ -40,12 +39,9 @@ RXP = {
     currentGuide = { name = "20-22 Test Zone", group = "RestedXP Test (A)", steps = {} },
     guideTextColors = {}, SetStep = function() end, UpdateStepCompletion = function() end, GetNpcName = function() end,
 }
-LoadAddon()
-S.Fire("ADDON_LOADED", "AllExtensions")
-S.Fire("PLAYER_LOGIN")
-S.Fire("PLAYER_ENTERING_WORLD", true, false)
+S.Login()
 S.Advance(1500)
-AllExtensions:Open("rxp")
+S.private.AllExtensions:Open("rxp")
 '''
 
 fonts = {}
@@ -56,16 +52,6 @@ def font(size):
     if size not in fonts:
         fonts[size] = ImageFont.truetype(FONT, size)
     return fonts[size]
-
-
-def read(path):
-    with io.open(path, "r", encoding="utf-8") as f:
-        return f.read()
-
-
-def toc_files():
-    return [l.strip() for l in read(os.path.join(ADDON, "AllExtensions.toc")).splitlines()
-            if l.strip() and not l.startswith("#") and l.strip().lower().endswith(".lua")]
 
 
 CODE = re.compile(r"\|c[0-9a-fA-F]{8}|\|r|\|T.-\|t")
@@ -227,19 +213,11 @@ def main():
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "preview")
     os.makedirs(out_dir, exist_ok=True)
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute(read(os.path.join(TESTS, "wowstub.lua")))
+    stub = prepare(lua)
     lua.execute(read(os.path.join(TESTS, "render.lua")))
-    g = lua.globals()
-    g.WowStub.Measure = lambda text, size: font(size).getlength(text)
-    load_file = g.WowStub.LoadFile
-
-    def load_addon():
-        for rel in toc_files():
-            load_file(rel, read(os.path.join(ADDON, rel.replace("\\", os.sep))))
-
-    g.LoadAddon = load_addon
+    stub.Measure = lambda text, size: font(size).getlength(text)
     lua.execute(SETUP)
-    click = lua.eval("function(key) AllExtensions.UI.Peek().tabs[key]:Click() end")
+    click = lua.eval("function(key) WowStub.private.AllExtensions.UI.Peek().tabs[key]:Click() end")
     collect = lua.eval("function() return Render.Collect(AllExtensionsFrame) end")
     for key in ("rxp", "almanac", "qol", "settings"):
         click(key)

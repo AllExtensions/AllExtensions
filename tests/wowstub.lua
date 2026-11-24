@@ -7,8 +7,11 @@
 
 local stub = {
     loaded = {},      -- addon name -> true (loaded)
-    installed = {},   -- addon name -> true (in the AddOns folder, maybe not enabled)
-    meta = {},        -- addon name -> { Version = "...", IconTexture = "..." }
+    installed = {},   -- addon name -> true (another addon in the AddOns folder; the game loads it at login)
+    disabled = {},    -- addon name -> true (turned off in the game's AddOns list)
+    folders = {},     -- addon name -> a real folder of this repository (the runner fills it in)
+    private = {},     -- addon name -> the private table its files share
+    meta = {},        -- addon name -> { Version = "...", IconTexture = "..." }; wins over a folder's TOC
     cvars = {},
     money = 0,
     now = 1000,       -- GetTime()
@@ -603,6 +606,23 @@ LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Mage", PRIEST = "Priest", WARLOCK = "Warl
 strmatch, strfind, strsub, strlower, strupper, format, gsub = string.match, string.find, string.sub, string.lower, string.upper, string.format, string.gsub
 tinsert, tremove, tconcat = table.insert, table.remove, table.concat
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function tContains(t, value)
+    for _, v in ipairs(t) do
+        if v == value then return true end
+    end
+    return false
+end
+-- the game's bit library, as far as the addons use it (whole numbers that are not negative)
+bit = {}
+function bit.lshift(n, by) return n * 2 ^ by end
+function bit.band(a, b)
+    local out, place = 0, 1
+    while a > 0 and b > 0 do
+        if a % 2 == 1 and b % 2 == 1 then out = out + place end
+        a, b, place = math.floor(a / 2), math.floor(b / 2), place * 2
+    end
+    return out
+end
 function securecallfunction(fn, ...) return fn(...) end
 function geterrorhandler() return function(err) stub.errors[#stub.errors + 1] = tostring(err) end end
 function hooksecurefunc(a, b, c)
@@ -627,6 +647,7 @@ function IsControlKeyDown() return stub.keys.CTRL or false end
 function IsShiftKeyDown() return stub.keys.SHIFT or false end
 function UnitClass() return LOCALIZED_CLASS_NAMES_MALE[stub.class], stub.class end
 function UnitRace() return "Orc", "Orc", 2 end
+function UnitFactionGroup() return "Horde", "Horde" end
 function UnitLevel() return stub.level end
 function UnitXP() return 0 end
 function UnitXPMax() return 1000 end
@@ -638,12 +659,117 @@ function GetCVar(name) return stub.cvars[name] end
 function SetCVar(name, value) stub.cvars[name] = tostring(value) end
 C_CVar = { GetCVar = GetCVar, SetCVar = SetCVar }
 
+-- Addons. Three kinds are in the "AddOns folder": the real folders of this repository
+-- (stub.folders, loaded from their own files), other addons a test pretends are there
+-- (stub.installed: the game loads them at login; stub.loaded: they run already), and none.
+--
+-- stub.folders[name] = { meta = { TOC field = value }, deps = { names }, lod = bool,
+--                        installed = bool } and stub.loader(name) runs the folder's files:
+-- both come from the runner (run_tests.py).
+
+local function there(name)
+    local folder = stub.folders[name]
+    return stub.loaded[name] or stub.installed[name] or (folder and folder.installed) or false
+end
+
+-- The game's addon list: alphabetical.
+function stub.AddonList()
+    local seen, list = {}, {}
+    local function add(name)
+        if not seen[name] and there(name) then
+            seen[name] = true
+            list[#list + 1] = name
+        end
+    end
+    for name in pairs(stub.folders) do add(name) end
+    for name in pairs(stub.installed) do add(name) end
+    for name in pairs(stub.loaded) do add(name) end
+    table.sort(list)
+    return list
+end
+
+-- Puts one of the repository's extra folders (examples, test addons) into the AddOns folder.
+function stub.Install(name)
+    if not stub.folders[name] then error("no such folder: " .. tostring(name), 2) end
+    stub.folders[name].installed = true
+end
+
 C_AddOns = {}
+function C_AddOns.GetNumAddOns() return #stub.AddonList() end
 function C_AddOns.IsAddOnLoaded(name) local on = stub.loaded[name] and true or false return on, on end
-function C_AddOns.GetAddOnMetadata(name, field) return stub.meta[name] and stub.meta[name][field] or nil end
-function C_AddOns.GetAddOnInfo(name)
-    if stub.loaded[name] or stub.installed[name] then return name, name, "", true, nil end
-    return name, nil, nil, false, "MISSING"
+function C_AddOns.GetAddOnMetadata(name, field)
+    local own = stub.meta[name] and stub.meta[name][field]
+    if own ~= nil then return own end
+    local folder = stub.folders[name]
+    return folder and folder.installed and folder.meta[field] or nil
+end
+function C_AddOns.IsAddOnLoadOnDemand(name)
+    local folder = stub.folders[name]
+    return folder and folder.lod or false
+end
+function C_AddOns.GetAddOnInfo(which)
+    local name = which
+    if type(which) == "number" then name = stub.AddonList()[which] end
+    if name == nil then return nil end
+    if not there(name) then return name, nil, nil, false, "MISSING" end
+    local folder = stub.folders[name]
+    local title = C_AddOns.GetAddOnMetadata(name, "Title") or name
+    local notes = C_AddOns.GetAddOnMetadata(name, "Notes") or ""
+    if stub.disabled[name] then return name, title, notes, false, "DISABLED" end
+    for _, dep in ipairs(folder and folder.deps or {}) do
+        if not there(dep) then return name, title, notes, false, "DEP_MISSING" end
+        if stub.disabled[dep] then return name, title, notes, false, "DEP_DISABLED" end
+    end
+    if folder and folder.lod and not stub.loaded[name] then return name, title, notes, true, "DEMAND_LOADED" end
+    return name, title, notes, true, nil
+end
+-- Loads one of the repository's folders: its dependencies first, then its files, then its
+-- ADDON_LOADED. Other addons have no files here: a test marks them loaded.
+function C_AddOns.LoadAddOn(name)
+    if stub.loaded[name] then return true end
+    local folder = stub.folders[name]
+    if not (folder and folder.installed) then return false, "MISSING" end
+    if stub.disabled[name] then return false, "DISABLED" end
+    for _, dep in ipairs(folder.deps) do
+        if not stub.loaded[dep] then
+            if not there(dep) then return false, "DEP_MISSING" end
+            if stub.disabled[dep] then return false, "DEP_DISABLED" end
+            if stub.folders[dep] then
+                C_AddOns.LoadAddOn(dep)
+            else
+                stub.loaded[dep] = true
+                stub.Fire("ADDON_LOADED", dep)
+            end
+        end
+    end
+    stub.loaded[name] = true
+    stub.loader(name)
+    stub.Fire("ADDON_LOADED", name)
+    return true
+end
+
+-- What the game does before PLAYER_LOGIN: every enabled addon that is not load on demand is
+-- loaded, in the list's order.
+function stub.LoadAddons()
+    for _, name in ipairs(stub.AddonList()) do
+        local folder = stub.folders[name]
+        if not stub.loaded[name] and not stub.disabled[name] and not (folder and folder.lod) then
+            if folder then
+                C_AddOns.LoadAddOn(name)
+            else
+                stub.loaded[name] = true
+                stub.Fire("ADDON_LOADED", name)
+            end
+        end
+    end
+end
+
+-- A whole login.
+function stub.Login()
+    stub.LoadAddons()
+    stub.Fire("VARIABLES_LOADED")
+    stub.Fire("PLAYER_LOGIN")
+    stub.Fire("PLAYER_ENTERING_WORLD", true, false)
 end
 
 C_Timer = {}
@@ -719,6 +845,7 @@ end
 function C_QuestLog.GetQuestsOnMap(map) return stub.questsOnMap and stub.questsOnMap[map] or {} end
 C_Map = {}
 function C_Map.GetBestMapForUnit() return stub.map or 1436 end
+function C_Map.GetMapInfo(map) return { mapID = map, name = stub.mapNames and stub.mapNames[map] or "Westfall" } end
 
 -- Group Finder: stub.listings[resultID] = { numMembers =, hasSelf =, isDelisted =, members = { { classFilename, level, name, assignedRole, lfgRoles } } }
 stub.listings = {}
@@ -736,12 +863,14 @@ end
 -- Loading addon files, and noticing globals that do not exist
 ---------------------------------------------------------------------------------------------
 
-stub.ns = {}
-
-function stub.LoadFile(label, source)
-    local chunk, problem = loadstring(source, "@" .. label)
+-- Runs one file of an addon, the way the game does: with the addon's name and the table its
+-- files share. An error in a file goes to the error handler and the next file still loads.
+function stub.LoadFile(addon, label, source)
+    stub.private[addon] = stub.private[addon] or {}
+    local chunk, problem = loadstring(source, "@" .. addon .. "\\" .. label)
     if not chunk then error(problem, 0) end
-    chunk("AllExtensions", stub.ns)
+    local ok, err = pcall(chunk, addon, stub.private[addon])
+    if not ok then geterrorhandler()(err) end
 end
 
 -- From here on, reading a global that is not defined is written down (not an error: addons

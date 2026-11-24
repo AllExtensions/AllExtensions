@@ -5,7 +5,6 @@
 ## Version: 1.0.0
 ## IconTexture: Interface\AddOns\AllExtensions\Assets\logo
 ## AddonCompartmentFunc: AllExtensions_OnCompartmentClick
-## OptionalDeps: RXPGuides, Questie, ShortestPathForever, TomTom, Almanac
 ## SavedVariables: AllExtensionsDB
 ## SavedVariablesPerCharacter: AllExtensionsCharDB
 ## X-License: MIT
@@ -16,7 +15,14 @@ Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
 Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
 
 Core\Core.lua
-Core\Registry.lua
+Core\Store.lua
+Core\Jobs.lua
+Core\Jobs\Route.lua
+Core\Jobs\QuestData.lua
+Core\Features.lua
+Core\Units.lua
+Core\API.lua
+Core\Commands.lua
 
 UI\Theme.lua
 UI\Widgets.lua
@@ -24,9 +30,4 @@ UI\Pages.lua
 UI\MainFrame.lua
 UI\Minimap.lua
 
-Modules\RestedXP\QuestFocus.lua
-Modules\RestedXP\GuideAhead.lua
-Modules\RestedXP\MapFilter.lua
-Modules\Almanac\Route.lua
-Modules\QoL\GroupFinderLoot.lua
-Modules\QoL\NoGamePad.lua
+Core\Start.lua

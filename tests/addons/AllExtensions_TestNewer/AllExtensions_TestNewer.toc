@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: AllExtensions: Newer
+## Notes: Written for an API this AllExtensions does not have.
+## Author: Tester
+## Version: 9.0
+## LoadOnDemand: 1
+## Dependencies: AllExtensions
+## X-AllExtensions-API: 99
+## X-AllExtensions-Module: newer
+## X-AllExtensions-Name: Newer
+
+Main.lua

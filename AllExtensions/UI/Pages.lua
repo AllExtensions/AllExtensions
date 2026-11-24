@@ -1,18 +1,27 @@
 -- The pages behind the tabs. A module page has an "about" card on the left (what the module
--- is, whether its addon was found, the on/off switch) and its options on the right. The
--- options come from the module itself as rows (mod:AddGroup):
+-- is, whether its addon was found, the on/off switch) and on the right what the module and
+-- its integrations declared: one section each, features as switches, a feature's settings
+-- indented under it. Nothing on the right is built by a module: it is drawn from the
+-- declarations (Core\Features.lua).
+--
+-- What is indented under a switch goes off with that switch: such rows are greyed out, not
+-- hidden.
+--
+-- A row is drawn from a spec:
 --
 --   { kind = "toggle", label, desc, tip, get = function() -> bool, set = function(on) }
 --   { kind = "choice", label, desc, tip, options = { { key, label }, ... }, get, set = function(key) }
+--   { kind = "number", label, desc, tip, min, max, step, get, set = function(number) }
 --   { kind = "action", label, desc, tip, button = "Open", run = function() }
---   { kind = "info",   label, desc, value = function() -> text }      (redrawn every second)
 --   { kind = "note",   text }                                         (a paragraph, no control)
 --
--- Any row may have indent = true (a sub-option) and enabled = function() -> bool (greyed out
--- while false). tip is the longer text of the tooltip; without it a cut-off desc is shown.
+-- Any row may have indent = <levels> and enabled = function() -> bool (greyed out while
+-- false). desc and tip may be functions. tip is the longer text of the tooltip; without it a
+-- cut-off desc is shown.
 
 local _, AE = ...
 local T, W = AE.Theme, AE.Widgets
+local F, Units, Jobs = AE.Features, AE.Units, AE.Jobs
 local C, S, Tex = T.color, T.size, T.Tex
 local unpack = unpack or table.unpack
 
@@ -20,7 +29,13 @@ local Pages = {}
 AE.Pages = Pages
 
 local LABEL_X = 58  -- where a row's text starts; the switch sits left of it
+local INDENT = 24   -- one level
 local BODY_GAP = 14 -- between the card and the options
+
+local function Value(v)
+    if type(v) == "function" then return v() end
+    return v
+end
 
 ---------------------------------------------------------------------------------------------
 -- Option rows
@@ -35,9 +50,10 @@ end
 local function NewNote(parent, spec, width)
     local row = CreateFrame("Frame", nil, parent)
     row.spec = spec
+    local indent = (spec.indent or 0) * INDENT
     local text = W.Text(row, "GameFontHighlightSmall", 11, C.textDim)
-    text:SetPoint("TOPLEFT", LABEL_X + (spec.indent and 24 or 0), -4)
-    text:SetWidth(width - LABEL_X - 20)
+    text:SetPoint("TOPLEFT", LABEL_X + indent, -4)
+    text:SetWidth(width - LABEL_X - indent - 20)
     text:SetWordWrap(true)
     text:SetText(spec.text)
     row:SetSize(width, math.max(20, math.ceil(text:GetStringHeight() or 12) + 10))
@@ -49,7 +65,7 @@ end
 local function NewRow(parent, spec, width, changed)
     if spec.kind == "note" then return NewNote(parent, spec, width) end
     local kind = spec.kind or "toggle"
-    local indent = spec.indent and 24 or 0
+    local indent = (spec.indent or 0) * INDENT
     local row = CreateFrame("Button", nil, parent)
     row.spec = spec
     row:SetSize(width, S.rowH)
@@ -62,7 +78,6 @@ local function NewRow(parent, spec, width, changed)
     local desc = W.Text(row, "GameFontDisableSmall", 11, C.textDim)
     desc:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -3)
     desc:SetWordWrap(false)
-    desc:SetText(spec.desc or "")
 
     local function usable()
         if not spec.enabled then return true end
@@ -101,6 +116,17 @@ local function NewRow(parent, spec, width, changed)
             drop:SetLook(on)
         end
         row.drop = drop
+    elseif kind == "number" then
+        local stepper = W.Stepper(row, spec.min, spec.max, spec.step or 1, function(value)
+            spec.set(value)
+            changed()
+        end)
+        place(stepper)
+        draw = function(on)
+            stepper:SetValue(spec.get())
+            stepper:SetLook(on)
+        end
+        row.stepper = stepper
     elseif kind == "action" then
         local button = W.Button(row, spec.button or "Open", nil, 22)
         place(button)
@@ -111,29 +137,23 @@ local function NewRow(parent, spec, width, changed)
         end)
         draw = function(on) button:SetLook(on) end
         row.button = button
-    elseif kind == "info" then
-        local value = W.Text(row, "GameFontHighlight", 12, C.text)
-        value:SetJustifyH("RIGHT")
-        value:SetPoint("RIGHT", -14, 0)
-        draw = function() value:SetText(spec.value() or "") end
-        row.live = true
-        rightW = 190
     end
     desc:SetWidth(math.max(60, width - LABEL_X - indent - rightW - 8))
 
     function row:Refresh()
         local on = usable()
+        desc:SetText(Value(spec.desc) or "")
         label:SetAlpha(on and 1 or 0.45)
         desc:SetAlpha(on and 1 or 0.45)
         if draw then draw(on) end
     end
 
     local function tipTitle()
-        if spec.tip then return spec.label end
+        if Value(spec.tip) then return spec.label end
         if desc.IsTruncated and desc:IsTruncated() then return spec.label end
         return nil
     end
-    local function tipText() return spec.tip or spec.desc end
+    local function tipText() return Value(spec.tip) or Value(spec.desc) end
     W.Tip(row, tipTitle, tipText, PlaceRowTip)
     if row.switch then
         W.Tip(row.switch, tipTitle, tipText, function(tooltip) PlaceRowTip(tooltip, row) end)
@@ -141,7 +161,8 @@ local function NewRow(parent, spec, width, changed)
     return row
 end
 
--- Lays the groups out in the scroll area; returns the rows.
+-- Lays the groups out in the scroll area; returns the rows. A group is a section:
+-- { title =, rows =, head = function(heading) } where head may add to the heading.
 local function FillRows(scroll, groups, width, changed)
     local child = scroll.child
     child:SetWidth(width)
@@ -152,6 +173,7 @@ local function FillRows(scroll, groups, width, changed)
             local head = W.Section(child, group.title)
             head:SetWidth(width)
             head:SetPoint("TOPLEFT", 0, -y)
+            if group.head then group.head(head) end
             y = y + 28
         end
         for _, spec in ipairs(group.rows) do
@@ -223,7 +245,19 @@ local function NewCard(page)
             dot:SetColor(color)
             word:SetText(str or "")
         end
+        function holder:SetName(str) text:SetText(str) end
         return holder
+    end
+    -- command lines: the command, and under it what it does
+    function card:Commands(list)
+        for i, command in ipairs(list) do
+            local fs = W.Text(self, "GameFontHighlightSmall", 11, C.goldSoft)
+            fs:SetText(command[1])
+            self:Add(fs, i == 1 and 8 or 6, 13)
+            local what = W.Text(self, "GameFontHighlightSmall", 11, C.textDim)
+            what:SetText(command[2])
+            self:Add(what, 2, 12)
+        end
     end
     return card
 end
@@ -249,7 +283,7 @@ local function CardHead(card, iconPath, title)
 end
 
 ---------------------------------------------------------------------------------------------
--- Module page
+-- What a module's state reads as
 ---------------------------------------------------------------------------------------------
 
 local function AddOnWord(state)
@@ -259,54 +293,177 @@ local function AddOnWord(state)
 end
 
 -- A module's state as a light and one or two words (settings tab, minimap tooltip).
-local function StateOf(mod)
-    if mod.state == "active" then return C.good, "Running" end
-    if mod.state == "off" then return C.idle, "Off" end
-    if mod.state == "conflict" then return C.warn, "Addon conflict" end
-    if mod.state == "error" then return C.bad, "Startup error" end
-    if mod.state == "inactive" then return C.warn, "Not loaded" end
+local function StateOf(unit)
+    if unit.state == "active" then return C.good, "Running" end
+    if unit.state == "off" then return C.idle, "Off" end
+    if unit.state == "conflict" then return C.warn, "Addon conflict" end
+    if unit.state == "error" then return C.bad, "Startup error" end
+    if unit.state == "outdated" then return C.warn, "Needs update" end
+    if unit.state == "inactive" then return C.warn, "Not loaded" end
     return C.idle, "Not installed"
 end
 Pages.StateOf = StateOf
 
 -- The light and the words under the name on a module's own tab: about its addon.
-local function StatusOf(mod)
-    if mod.state == "off" then return C.idle, "Off" end
-    if mod.state == "conflict" then return C.warn, "Addon conflict" end
-    if mod.state == "error" then return C.bad, "Startup error" end
-    if mod.state == "missing" then return C.idle, "Not installed" end
-    if mod.state == "inactive" then return C.warn, "Not loaded" end
-    if not mod.addon then return C.good, "Built in" end
-    local version = AE.Meta(mod.addon, "Version")
+local function StatusOf(module)
+    if module.state ~= "active" then return StateOf(module) end
+    if not module.addon then return C.good, "Running" end
+    local version = AE.Meta(module.addon, "Version")
     return C.good, version and ("Loaded  " .. version) or "Loaded"
 end
 
 -- What the right side says while the module is not running.
-local function NoticeOf(mod)
-    local title = mod.addonTitle or mod.tab
-    if mod.state == "off" then
-        return "This module is off", "Turn on the module with the switch on the left, then reload."
-    elseif mod.state == "missing" then
+local function NoticeOf(module)
+    local title = module.addonTitle or module.label
+    if module.state == "off" then
+        return "This module is off", "Turn on the module with the switch on the left."
+    elseif module.state == "missing" then
         return title .. " is not installed", "This module adds features to " .. title .. ". Install and enable it, then restart the game."
-    elseif mod.state == "inactive" then
+    elseif module.state == "inactive" then
         return title .. " is not loaded", "Check that " .. title .. " is enabled for this character in the AddOns list, then reload."
-    elseif mod.state == "conflict" then
-        return mod.conflict .. " is loaded",
+    elseif module.state == "conflict" then
+        return module.conflict .. " is loaded",
             "This module is off to avoid running the same feature twice. Disable the "
-            .. mod.conflict .. " addon, then reload."
-    elseif mod.state == "error" then
+            .. module.conflict .. " addon, then reload."
+    elseif module.state == "outdated" then
+        return "This module needs a newer AllExtensions", "Update AllExtensions, then restart the game."
+    elseif module.state == "error" then
         return "Module startup error",
-            "Look for an AllExtensions update. To turn off the module, use the switch on the left and reload.\n\n"
-            .. T.Hex(C.textDim) .. (mod.error or "") .. "|r"
+            "Look for an update of this module. To turn off the module, use the switch on the left.\n\n"
+            .. T.Hex(C.textDim) .. (module.error or "") .. "|r"
     end
 end
 
-function Pages.Module(parent, mod)
+-- One line for an integration that does not run, or nil.
+local function IntegrationNotice(unit)
+    local title = unit.addonTitle or unit.label
+    if unit.state == "missing" then
+        return title .. " is not installed."
+    elseif unit.state == "inactive" then
+        return title .. " is not loaded."
+    elseif unit.state == "conflict" then
+        return "Off while the " .. unit.conflict .. " addon is loaded."
+    elseif unit.state == "outdated" then
+        return "This integration needs a newer AllExtensions."
+    elseif unit.state == "error" then
+        return "Startup error. Look for an update of this integration.\n" .. (unit.error or "")
+    end
+end
+
+---------------------------------------------------------------------------------------------
+-- Rows from declarations
+---------------------------------------------------------------------------------------------
+
+-- The line under a feature's label: what it does, or why it cannot run.
+local function FeatureLine(feat)
+    if feat.error then return "Startup error. Look for an update." end
+    if feat.blocked then return "Off while the " .. feat.blocked .. " addon is loaded." end
+    for _, need in ipairs(feat.needs) do
+        if not need.running and need.unit ~= feat.unit and need.label then
+            return ("Needs \"%s\" in %s."):format(need.label, need.unit.label)
+        end
+    end
+    return feat.desc
+end
+
+-- The rows of a module or an integration, in the order declared. A feature that needs
+-- another feature of the same unit stands under it, one level in. A base feature has no row:
+-- what belongs to it stands where its row would.
+local function UnitRows(unit)
+    local rows = {}
+    local function active() return unit.state == "active" end
+
+    local function settingRow(setting, level, usable)
+        local row = {
+            kind = setting.kind, setting = setting, label = setting.label, desc = setting.desc, tip = setting.tip,
+            indent = level, enabled = usable, width = setting.width,
+            get = function() return F.Get(setting) end,
+            set = function(value) F.Change(setting, value) end,
+        }
+        if setting.kind == "choice" then
+            row.options = setting.options
+        else
+            row.min, row.max, row.step = setting.min, setting.max, setting.step
+        end
+        rows[#rows + 1] = row
+    end
+    local function actionRow(action, level, usable)
+        rows[#rows + 1] = {
+            kind = "action", label = action.label, desc = action.desc, tip = action.tip, button = action.button,
+            indent = level, enabled = usable,
+            run = function() AE.Try(unit.path .. " " .. action.label, action.run) end,
+        }
+    end
+
+    local children, top = {}, {}
+    for _, feat in ipairs(unit.features) do
+        local parent = feat.needs[1]
+        if parent and parent.unit == unit then
+            children[parent] = children[parent] or {}
+            table.insert(children[parent], feat)
+        else
+            top[feat] = true
+        end
+    end
+
+    local function add(feat, level)
+        local inner = level
+        local function running() return feat.running end
+        if not feat.base then
+            rows[#rows + 1] = {
+                kind = "toggle", feature = feat, label = feat.label, indent = level,
+                desc = function() return FeatureLine(feat) end,
+                -- the tooltip of a feature that cannot run says why, in place of what it does
+                tip = function()
+                    if feat.error then return feat.error end
+                    if Units.Locked(feat) == "conflict" then return FeatureLine(feat) end
+                    return feat.tip
+                end,
+                get = function() return F.Wanted(feat) end,
+                set = function(on) Units.SetFeature(feat, on) end,
+                enabled = function() return Units.Locked(feat) == nil end,
+            }
+            inner = level + 1
+        end
+        for _, setting in ipairs(feat.settings) do settingRow(setting, inner, running) end
+        for _, action in ipairs(feat.actions) do actionRow(action, inner, running) end
+        for _, note in ipairs(feat.notes) do rows[#rows + 1] = { kind = "note", text = note, indent = inner } end
+        for _, child in ipairs(children[feat] or {}) do add(child, inner) end
+    end
+
+    for _, row in ipairs(unit.rows) do
+        if row.kind == "feature" then
+            if top[row.feature] then add(row.feature, 0) end
+        elseif row.kind == "setting" then
+            settingRow(row.setting, 0, active)
+        elseif row.kind == "action" then
+            actionRow(row.action, 0, active)
+        else
+            rows[#rows + 1] = { kind = "note", text = row.text }
+        end
+    end
+    return rows
+end
+
+---------------------------------------------------------------------------------------------
+-- Module page
+---------------------------------------------------------------------------------------------
+
+-- "By Oldkisik, version 1.2.0"
+local function SourceLine(source)
+    local parts = {}
+    if source.author then parts[#parts + 1] = "By " .. source.author end
+    if source.version then parts[#parts + 1] = (#parts > 0 and "version " or "Version ") .. source.version end
+    return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+function Pages.Module(parent, module)
     local page = CreateFrame("Frame", nil, parent)
     page:SetAllPoints(parent)
     local card = NewCard(page)
+    local refresh = {} -- what Refresh redraws besides the rows
 
-    local _, dot, status = CardHead(card, AE.ModuleIcon(mod), mod.addonTitle or mod.tab)
+    local _, dot, status = CardHead(card, AE.ModuleIcon(module), module.addonTitle or module.label)
     card:Rule(12)
 
     -- on / off
@@ -315,63 +472,105 @@ function Pages.Module(parent, mod)
     local enableText = W.Text(holder, "GameFontHighlight", 12, C.text)
     enableText:SetPoint("LEFT", 0, 0)
     enableText:SetText("Enable module")
-    local enable = W.Switch(holder, function(on)
-        mod:SetEnabled(on)
-        AE:RefreshUI()
-    end)
+    local enable = W.Switch(holder, function(on) Units.SetEnabled(module, on) end)
     enable:SetPoint("RIGHT", 4, 0)
     card:Add(holder, 8, 26)
     card:Rule(8)
 
-    card:Paragraph(mod.desc, C.textSoft, 12)
-    if mod.adds then
-        card:Caption("WHAT IT ADDS")
-        for i, line in ipairs(mod.adds) do
-            local bullet = W.Dot(card, 4)
-            bullet:SetColor(C.brass)
-            bullet:SetPoint("TOPLEFT", card, "TOPLEFT", PAD + 2, -(card.y + (i == 1 and 8 or 4) + 5))
-            local fs = W.Text(card, "GameFontHighlightSmall", 11, C.text)
-            fs:SetWidth(S.cardW - 2 * PAD - 14)
-            fs:SetWordWrap(true)
-            fs:SetText(line)
-            card:Add(fs, i == 1 and 8 or 4, math.ceil(fs:GetStringHeight() or 12), 14)
+    if module.desc then card:Paragraph(module.desc, C.textSoft, 12) end
+    local running = module.loadedSource or module.source
+    local by = SourceLine(running)
+    if by then card:Paragraph(by, C.textDim, 6, 10) end
+
+    -- Several folders offer this module (forks): which one runs.
+    if #module.sources > 1 then
+        card:Caption("SOURCE")
+        local options = {}
+        for i, source in ipairs(module.sources) do
+            options[i] = { key = source.addon, label = source.addon }
         end
-    end
-    local lights = {}
-    if mod.uses then
-        card:Caption("INTEGRATIONS")
-        for i, use in ipairs(mod.uses) do
-            local light = card:Light(use.title, i == 1 and 8 or 4)
-            light:EnableMouse(true)
-            W.Tip(light, use.title, use.note)
-            lights[#lights + 1] = { light = light, addon = use.addon }
-        end
-    end
-    if mod.commands then
-        card:Caption("COMMANDS")
-        for i, command in ipairs(mod.commands) do
-            local fs = W.Text(card, "GameFontHighlightSmall", 11, C.goldSoft)
-            fs:SetText(command[1])
-            card:Add(fs, i == 1 and 8 or 6, 13)
-            local what = W.Text(card, "GameFontHighlightSmall", 11, C.textDim)
-            what:SetText(command[2])
-            card:Add(what, 2, 12)
-        end
+        local drop = W.Dropdown(card, S.cardW - 2 * PAD, options, function(addon) Units.SetSource(module, addon) end)
+        card:Add(drop, 8, 22)
+        W.Tip(drop, "Source", "The addon folder this module runs from. Another folder with the same module is a fork of it. Your settings stay. A change takes effect after a reload.")
+        page.source = drop
+        refresh[#refresh + 1] = function() drop:SetValue(module.source.addon) end
     end
 
-    -- right side: the options, or why there are none
+    if #module.integrations > 0 then
+        card:Caption("INTEGRATIONS")
+        for i, integration in ipairs(module.integrations) do
+            local light = card:Light(integration.label, i == 1 and 8 or 4)
+            light:EnableMouse(true)
+            W.Tip(light, integration.label, integration.desc)
+            refresh[#refresh + 1] = function()
+                if integration.state == "off" then
+                    light:Set(C.idle, "Off")
+                elseif integration.addon then
+                    light:Set(AddOnWord(AE.AddOnState(integration.addon)))
+                else
+                    light:Set(StateOf(integration))
+                end
+            end
+        end
+    end
+    if #module.uses > 0 then
+        card:Caption("USES")
+        for i, name in ipairs(module.uses) do
+            local job = Jobs.Get(name)
+            local light = card:Light(job.title, i == 1 and 8 or 4)
+            refresh[#refresh + 1] = function()
+                local who, state = Jobs.Status(name)
+                light:SetName(job.title .. ": " .. (who or "none"))
+                light:Set(AddOnWord(state))
+            end
+        end
+    end
+    if #module.commandList > 0 then
+        card:Caption("COMMANDS")
+        card:Commands(module.commandList)
+    end
+
+    -- right side: the sections, or why there are none
     local body = CreateFrame("Frame", nil, page)
     body:SetPoint("TOPLEFT", card, "TOPRIGHT", BODY_GAP, 0)
     body:SetPoint("BOTTOMRIGHT", 0, 0)
     local bodyW = parent.contentWidth - S.cardW - BODY_GAP
     local rows = {}
-    if mod.state == "active" and #mod.groups > 0 then
+    page.sections = {} -- integration id -> its heading's switch, for the offline tests
+    if module.state == "active" then
+        local groups = {}
+        local own = UnitRows(module)
+        if #own > 0 then groups[#groups + 1] = { title = module.label, rows = own } end
+        for _, integration in ipairs(module.integrations) do
+            local list = UnitRows(integration)
+            local notice = IntegrationNotice(integration)
+            if notice then table.insert(list, 1, { kind = "note", text = notice }) end
+            groups[#groups + 1] = {
+                title = integration.label, rows = list,
+                head = function(head)
+                    -- the integration's own switch, at the right end of its heading
+                    local switch = W.Switch(head, function(on) Units.SetEnabled(integration, on) end)
+                    switch:SetPoint("RIGHT", -4, -2)
+                    head.line:SetPoint("RIGHT", switch, "LEFT", -6, 0)
+                    local source = integration.loadedSource or integration.source
+                    W.Tip(switch, source.title or integration.label, function()
+                        local text = integration.desc or ""
+                        local who = SourceLine(source)
+                        if who then text = text .. (text ~= "" and "\n\n" or "") .. who end
+                        return text
+                    end)
+                    page.sections[integration.id] = switch
+                    refresh[#refresh + 1] = function() switch:SetChecked(Units.IsEnabled(integration)) end
+                end,
+            }
+        end
         local scroll = W.Scroll(body)
         scroll:SetPoint("TOPLEFT", 0, 0)
         scroll:SetPoint("BOTTOMRIGHT", -18, 0)
-        rows = FillRows(scroll, mod.groups, bodyW - 18, function() AE:RefreshUI() end)
+        rows = FillRows(scroll, groups, bodyW - 18, function() AE:RefreshUI() end)
+        page.scroll = scroll
     else
-        local head, text = NoticeOf(mod)
+        local head, text = NoticeOf(module)
         local box = CreateFrame("Frame", nil, body)
         box:SetPoint("TOPLEFT", 0, 0)
         box:SetPoint("TOPRIGHT", 0, 0)
@@ -391,26 +590,13 @@ function Pages.Module(parent, mod)
 
     page.rows, page.enable = rows, enable -- for the offline tests
     function page:Refresh()
-        local color, words = StatusOf(mod)
+        local color, words = StatusOf(module)
         dot:SetColor(color)
         status:SetText(words)
-        enable:SetChecked(mod:IsEnabled())
-        for _, entry in ipairs(lights) do
-            entry.light:Set(AddOnWord(AE.AddOnState(entry.addon)))
-        end
+        enable:SetChecked(Units.IsEnabled(module))
+        for _, fn in ipairs(refresh) do fn() end
         for _, row in ipairs(rows) do row:Refresh() end
     end
-
-    -- rows that show a running value (the gold per hour) follow it while the page is open
-    local since = 0
-    page:SetScript("OnUpdate", function(_, elapsed)
-        since = since + elapsed
-        if since < 1 then return end
-        since = 0
-        for _, row in ipairs(rows) do
-            if row.live then row:Refresh() end
-        end
-    end)
     return page
 end
 
@@ -436,25 +622,18 @@ function Pages.Settings(parent)
 
     card:Caption("MODULES")
     local lights = {}
-    for i, mod in ipairs(AE.order) do
-        lights[#lights + 1] = { light = card:Light(mod.tab, i == 1 and 8 or 4), mod = mod }
+    for i, module in ipairs(AE.order) do
+        lights[#lights + 1] = { light = card:Light(module.label, i == 1 and 8 or 4), module = module }
     end
     card:Caption("COMMANDS")
     local openTab = {}
-    for i, mod in ipairs(AE.order) do openTab[i] = "/ae " .. mod.key end
-    for i, command in ipairs({
+    for i, module in ipairs(AE.order) do openTab[i] = "/ae " .. module.id end
+    card:Commands({
         { "/ae  or  /allextensions", "Open or close the window" },
-        { table.concat(openTab, ", "), "Open a module" },
+        { #openTab > 0 and table.concat(openTab, ", ") or "/ae <module>", "Open a module" },
         { "/ae minimap", "Show or hide the minimap button" },
         { "/ae reset", "Center the window at normal size" },
-    }) do
-        local fs = W.Text(card, "GameFontHighlightSmall", 11, C.goldSoft)
-        fs:SetText(command[1])
-        card:Add(fs, i == 1 and 8 or 6, 13)
-        local what = W.Text(card, "GameFontHighlightSmall", 11, C.textDim)
-        what:SetText(command[2])
-        card:Add(what, 2, 12)
-    end
+    })
     card:Paragraph("Case and punctuation don't matter. /ae rxp focus and /ae rxpfocus do the same thing.", C.textDim, 10)
 
     local groups = {
@@ -513,7 +692,7 @@ function Pages.Settings(parent)
     page.rows = rows -- for the offline tests
     function page:Refresh()
         for _, entry in ipairs(lights) do
-            entry.light:Set(StateOf(entry.mod))
+            entry.light:Set(StateOf(entry.module))
         end
         for _, row in ipairs(rows) do row:Refresh() end
     end

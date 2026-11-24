@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: AllExtensions: Test kit
+## Notes: A module whose content each test decides.
+## Author: Tester
+## Version: 0.1
+## LoadOnDemand: 1
+## Dependencies: AllExtensions
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: kit
+## X-AllExtensions-Name: Test Kit
+## X-AllExtensions-Uses: route, questdata
+
+Main.lua

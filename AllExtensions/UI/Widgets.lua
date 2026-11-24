@@ -371,6 +371,53 @@ function W.Dropdown(parent, w, options, onPick)
 end
 
 ---------------------------------------------------------------------------------------------
+-- Stepper: a number with a minus and a plus button
+---------------------------------------------------------------------------------------------
+
+-- s:SetValue(number), s:SetLook(enabled); onChange(number) runs on a click only.
+function W.Stepper(parent, min, max, step, onChange)
+    local s = CreateFrame("Frame", nil, parent)
+    s:SetSize(110, 22)
+    local minus, plus = W.Button(s, "-", 26, 22), W.Button(s, "+", 26, 22)
+    minus:SetPoint("LEFT", 0, 0)
+    plus:SetPoint("RIGHT", 0, 0)
+    local text = W.Text(s, "GameFontHighlight", 12, C.text)
+    text:SetJustifyH("CENTER")
+    text:SetPoint("CENTER", 0, 0)
+
+    local value, enabled = min, true
+    local function paint()
+        text:SetText(tostring(tonumber(("%.4f"):format(value))))
+        text:SetAlpha(enabled and 1 or 0.45)
+        minus:SetLook(enabled and value > min)
+        plus:SetLook(enabled and value < max)
+    end
+    local function move(by)
+        -- counted in steps from min, so 0.1 added ten times is 1 and not 0.9999
+        local steps = math.floor((value - min) / step + 0.5) + by
+        local to = math.max(min, math.min(max, min + steps * step))
+        if to == value then return end
+        value = to
+        paint()
+        Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+        if onChange then onChange(value) end
+    end
+    minus:SetScript("OnClick", function() move(-1) end)
+    plus:SetScript("OnClick", function() move(1) end)
+    function s:SetValue(number)
+        value = tonumber(number) or min
+        paint()
+    end
+    function s:SetLook(on)
+        enabled = on and true or false
+        paint()
+    end
+    s.minus, s.plus = minus, plus
+    paint()
+    return s
+end
+
+---------------------------------------------------------------------------------------------
 -- Scroll area with a slim bar
 ---------------------------------------------------------------------------------------------
 
@@ -473,7 +520,7 @@ function W.Section(parent, text)
     line:SetHeight(1)
     line:SetPoint("LEFT", title, "RIGHT", 10, -1)
     line:SetPoint("RIGHT", f, "RIGHT", -8, 0)
-    f.title = title
+    f.title, f.line = title, line
     return f
 end
 

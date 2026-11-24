@@ -1,13 +1,16 @@
-"""Loads AllExtensions outside the game and walks through it.
+"""Loads AllExtensions and its modules outside the game and walks through them.
 
     py -3 -m pip install lupa
     py -3 tests/run_tests.py            all scenarios
     py -3 tests/run_tests.py almanac    scenarios whose name contains "almanac"
 
 Each scenario gets a fresh Lua 5.1 (the game's Lua version) with tests/wowstub.lua standing in
-for the game, loads the addon's files in TOC order and runs one function of
-tests/scenarios.lua. The stand-in is strict about widget methods and argument types, so typos
-and nil arguments fail here.
+for the game. The stand-in knows every addon folder of this repository: the ones at the top
+(AllExtensions and its modules) are "installed", the ones under examples/ and tests/addons/
+only when a scenario installs them. Folders are loaded from their own TOC, in TOC order, when
+the game would load them: AllExtensions at login, a module when AllExtensions asks for it. The
+stand-in is strict about widget methods and argument types, so typos and nil arguments fail
+here.
 
 It cannot check how the window looks or whether another addon's internals still match what a
 module expects. That needs the game.
@@ -19,19 +22,22 @@ import sys
 from lupa import lua51
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ADDON = os.path.join(ROOT, "AllExtensions")
 TESTS = os.path.join(ROOT, "tests")
+# Where addon folders are, and whether they count as installed without a scenario saying so.
+PLACES = ((ROOT, True), (os.path.join(ROOT, "examples"), False), (os.path.join(TESTS, "addons"), False))
 
-# Globals the addon may read although the stand-in does not define them: optional API it tests
-# for before use. Anything else that turns up undefined is reported, because it may be a typo.
+# Globals the addons may read although the stand-in does not define them: optional API they
+# test for before use. Anything else that turns up undefined is reported, because it may be a typo.
 OPTIONAL_GLOBALS = {
     "AllExtensionsDB", "AllExtensionsCharDB",           # saved settings, absent on a first start
-    "RXP", "Questie", "QuestieLoader", "TomTom", "ShortestPathForever", "AlmanacFrame",
+    "RXP", "Questie", "QuestieLoader", "TomTom", "ShortestPathForever", "ShortestPathForeverDB", "AlmanacFrame",
     "LFGBrowseFrame", "LFGBrowseSearchEntryTooltip", "C_LFGListRoles", "C_UI", "ScrollUtil",
     "issecretvalue", "GetAddOnMetadata", "IsAddOnLoaded", "GetAddOnInfo", "UnitGroupRolesAssigned",
     "GetQuestUiMapID", "LibStub", "QuestMapFrame_GetDetailQuestID",
     "GossipFrame", "QuestFrame", "QuestFrameGreetingPanel", "QuestMapFrame",  # game windows the stand-in lacks
     "RXPCData",                                                               # RestedXP's saved data
+    "UiMapPoint", "C_SuperTrack", "GetItemInfo",                              # the game's map pin, item names
+    "WorldMapFrame", "GetQuestID", "QuestFrameDetailPanel",
 }
 
 
@@ -40,34 +46,70 @@ def read(path):
         return f.read()
 
 
-def toc_files():
-    files = []
-    for line in read(os.path.join(ADDON, "AllExtensions.toc")).splitlines():
+def read_toc(folder, name):
+    """The TOC's fields and the Lua files it lists."""
+    meta, files = {}, []
+    for line in read(os.path.join(folder, name + ".toc")).splitlines():
         line = line.strip().lstrip("﻿")
-        if line and not line.startswith("#") and line.lower().endswith(".lua"):
+        if line.startswith("##"):
+            key, sep, value = line[2:].partition(":")
+            if sep:
+                meta[key.strip()] = value.strip()
+        elif line and not line.startswith("#") and line.lower().endswith(".lua"):
             files.append(line)
-    return files
+    return meta, files
+
+
+def find_addons():
+    """name -> (folder, installed, TOC fields, files)"""
+    found = {}
+    for place, installed in PLACES:
+        if not os.path.isdir(place):
+            continue
+        for name in sorted(os.listdir(place)):
+            folder = os.path.join(place, name)
+            if os.path.isfile(os.path.join(folder, name + ".toc")):
+                meta, files = read_toc(folder, name)
+                found[name] = (folder, installed, meta, files)
+    return found
+
+
+ADDONS = find_addons()
+
+
+def prepare(lua):
+    """Tells the stand-in which folders exist and how to load one."""
+    lua.execute(read(os.path.join(TESTS, "wowstub.lua")))
+    stub = lua.globals().WowStub
+    for name, (folder, installed, meta, files) in ADDONS.items():
+        deps = [d.strip() for d in (meta.get("Dependencies") or meta.get("RequiredDeps") or "").split(",") if d.strip()]
+        stub.folders[name] = lua.table_from({
+            "meta": lua.table_from(meta),
+            "deps": lua.table_from(deps),
+            "lod": meta.get("LoadOnDemand") == "1",
+            "installed": installed,
+        })
+
+    def loader(name):
+        folder, _, _, files = ADDONS[name]
+        for rel in files:
+            stub.LoadFile(name, rel, read(os.path.join(folder, rel.replace("\\", os.sep))))
+
+    stub.loader = loader
+    return stub
 
 
 def run(name, scenarios_source):
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
-    lua.execute(read(os.path.join(TESTS, "wowstub.lua")))
+    stub = prepare(lua)
     lua.execute(scenarios_source)
     g = lua.globals()
-    load_file = g.WowStub.LoadFile
-    files = toc_files()
-
-    def load_addon():
-        for rel in files:
-            load_file(rel, read(os.path.join(ADDON, rel.replace("\\", os.sep))))
-
-    g.LoadAddon = load_addon
     try:
         g.Scenarios[name]()
     except Exception as exc:  # a Lua error
         return 0, ["error: %s" % exc], set()
     passed, failed = g.Results.passed, [g.Results.failed[i] for i in range(1, len(g.Results.failed) + 1)]
-    undefined = {str(k) for k in g.WowStub.undefined.keys()} - OPTIONAL_GLOBALS
+    undefined = {str(k) for k in stub.undefined.keys()} - OPTIONAL_GLOBALS
     return passed, failed, undefined
 
 

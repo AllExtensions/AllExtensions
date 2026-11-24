@@ -27,15 +27,18 @@ secureexecuterange), HookScript the listing tooltip's OnShow/OnHide, and draw ou
 box on UIParent.
 ]]
 
-local _, AE = ...
+local ADDON, ns = ...
+local M = AllExtensions:Module(ADDON)
 
-AE:ModulePart("qol", function(ns, mod)
-	local db = ns.db -- groupLoot, groupLootRows, groupLootTooltip
+do
 	local G = {}     -- the rating functions, for the offline tests
 	ns.GroupLoot = G
 
-	local function rowsOn() return db.groupLoot and db.groupLootRows ~= false end
-	local function boxOn() return db.groupLoot and db.groupLootTooltip ~= false end
+	-- The two displays. Each is a feature (at the end of this file) that sets its flag when it
+	-- goes on and off.
+	local showRows, showBox = false, false
+	local function rowsOn() return showRows end
+	local function boxOn() return showBox end
 
 	local BLIZZ_ADDON = "Blizzard_GroupFinder_VanillaStyle"
 
@@ -686,7 +689,7 @@ AE:ModulePart("qol", function(ns, mod)
 	-- Wiring
 	-------------------------------------------------------------------------------
 
-	local driver = CreateFrame("Frame")
+	local driver -- names us to the list's "row filled" callback
 	local attached = false
 	local elapsedRows, elapsedTip = 0, 0
 
@@ -710,9 +713,9 @@ AE:ModulePart("qol", function(ns, mod)
 		end
 	end
 
-	local function onUpdate(_, elapsed)
-		local f = LFGBrowseFrame
-		if not f or not f:IsVisible() then
+	local function onUpdate(elapsed)
+		local frame = LFGBrowseFrame
+		if not frame or not frame:IsVisible() then
 			if box and box:IsShown() then hideBox() end
 			return
 		end
@@ -728,66 +731,89 @@ AE:ModulePart("qol", function(ns, mod)
 		end
 	end
 
-	local function attach()
+	-- f: the handle of the feature below. Hooks and the timer made through it stop by
+	-- themselves while the feature is off.
+	local function attach(f)
 		if attached or not LFGBrowseFrame then return end
 		attached = true
 		local tip = _G.LFGBrowseSearchEntryTooltip
 		if tip and tip.HookScript then
 			-- the game's tooltip goes when the mouse moves onto our icon: keep the icon's box
-			tip:HookScript("OnHide", function() if not boxIcon then hideBox() end end)
-			tip:HookScript("OnShow", function() if not boxIcon then boxKey = nil updateBox() end end)
+			f:HookScript(tip, "OnHide", function() if not boxIcon then hideBox() end end)
+			f:HookScript(tip, "OnShow", function() if not boxIcon then boxKey = nil updateBox() end end)
 		end
 		-- the timer stays as the fallback when the game has no such callback
 		local list, util = LFGBrowseFrame.ScrollBox, _G.ScrollUtil
 		if list and util and type(util.AddInitializedFrameCallback) == "function" then
-			pcall(util.AddInitializedFrameCallback, list, onRowInit, driver, false)
+			pcall(util.AddInitializedFrameCallback, list, f:Guard(onRowInit), driver, false)
 		end
-		driver:SetScript("OnUpdate", onUpdate)
+		f:OnUpdate(onUpdate)
 	end
 
-	driver:SetScript("OnEvent", function(_, event, arg1)
-		if event == "ADDON_LOADED" then
-			if arg1 == BLIZZ_ADDON then attach() end
-		elseif event == "PLAYER_LOGIN" then
-			attach()
-		else
+	-- 1.0.0 kept these switches in the module's own table. Each one is a starting state, once.
+	local function was(key)
+		local value = M.data[key]
+		M.data[key] = nil
+		return value ~= false
+	end
+
+	M:Feature({
+		id = "group-loot",
+		label = "Loot competition in the Group Finder",
+		desc = "Shows who in a listing needs or may need the same loot as you.",
+		tip = "Your class counts for armor, as does a match on both armor type and main stat. For rings, necks, cloaks, trinkets, and weapons, either your class or a shared main stat counts. A main stat match is tentative if either player has several main stats. Weapon types are ignored.",
+		default = was("groupLoot"),
+		conflicts = { "GroupFinderLoot" },
+		start = function(f)
+			driver = CreateFrame("Frame")
+			f:Event("ADDON_LOADED", function(_, addon)
+				if addon == BLIZZ_ADDON then attach(f) end
+			end)
+			f:OnLogin(function() attach(f) end)
 			-- a listing changed, or your level, group or roles changed
-			invalidate()
-		end
-	end)
-
-	for _, event in ipairs({
-		"ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE",
-		"LFG_LIST_ROLE_UPDATE", "LFG_LIST_SEARCH_RESULT_UPDATED", "LFG_LIST_SEARCH_RESULTS_RECEIVED",
-		"PLAYER_ROLES_ASSIGNED",
-	}) do
-		pcall(driver.RegisterEvent, driver, event)
-	end
-
-	attach() -- the Group Finder may be loaded already
-
-	local function sub() return db.groupLoot and true or false end
-	mod:AddGroup("Group Finder", {
-		{
-			kind = "toggle", label = "Loot competition in the Group Finder",
-			desc = "Shows who in a listing needs or may need the same loot as you.",
-			tip = "Your class counts for armor, as does a match on both armor type and main stat. For rings, necks, cloaks, trinkets, and weapons, either your class or a shared main stat counts. A main stat match is tentative if either player has several main stats. Weapon types are ignored.",
-			get = function() return db.groupLoot end,
-			set = function(on) db.groupLoot = on invalidate() end,
-		},
-		{
-			kind = "toggle", indent = true, label = "Armor icon next to the leader",
-			desc = "Shows a colored ring for loot competition and details when you hover.",
-			get = function() return db.groupLootRows ~= false end,
-			set = function(on) db.groupLootRows = on invalidate() end,
-			enabled = sub,
-		},
-		{
-			kind = "toggle", indent = true, label = "Loot competition under the listing tooltip",
-			desc = "Shows who competes for the same loot as you and what they compete for.",
-			get = function() return db.groupLootTooltip ~= false end,
-			set = function(on) db.groupLootTooltip = on invalidate() end,
-			enabled = sub,
-		},
+			f:Events({
+				"PLAYER_LEVEL_UP", "GROUP_ROSTER_UPDATE", "LFG_LIST_ROLE_UPDATE", "LFG_LIST_SEARCH_RESULT_UPDATED",
+				"LFG_LIST_SEARCH_RESULTS_RECEIVED", "PLAYER_ROLES_ASSIGNED",
+			}, invalidate)
+			attach(f) -- the Group Finder may be loaded already
+		end,
+		on = invalidate,
+		off = function()
+			eachRow(function(row)
+				hideBadge(row)
+				shownID[row] = nil
+			end)
+			hideBox()
+		end,
 	})
-end)
+
+	M:Feature({
+		id = "group-loot-icon",
+		needs = "group-loot",
+		label = "Armor icon next to the leader",
+		desc = "Shows a colored ring for loot competition and details when you hover.",
+		default = was("groupLootRows"),
+		on = function()
+			showRows = true
+			invalidate()
+		end,
+		off = function()
+			showRows = false
+			invalidate()
+			drawRows() -- the icons go now, not at the next timer tick
+		end,
+	})
+
+	M:Feature({
+		id = "group-loot-tooltip",
+		needs = "group-loot",
+		label = "Loot competition under the listing tooltip",
+		desc = "Shows who competes for the same loot as you and what they compete for.",
+		default = was("groupLootTooltip"),
+		on = function() showBox = true end,
+		off = function()
+			showBox = false
+			if not boxIcon then hideBox() end
+		end,
+	})
+end
