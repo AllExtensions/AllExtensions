@@ -9,8 +9,9 @@
     1. First run, no "## <version>" section in CHANGELOG.md yet: the script writes a draft
        section from the commit subjects since the last release and stops. Rewrite the draft
        for players (docs\WRITING.md) and delete its draft comment line.
-    2. Second run: checks the branch, the remote and the token, sets "## Version:" in the TOC,
-       runs tools\Build.ps1 (tests and zip), asks to go on, then commits "[<seedling emoji>] release: <version>",
+    2. Second run: checks the branch, the remote and the token, sets "## Version:" in the TOC
+       of every addon folder (AllExtensions, its modules and integrations: one download, one
+       version), runs tools\Build.ps1 (tests and zip), asks to go on, then commits "[<seedling emoji>] release: <version>",
        moves main to it, tags v<version>, uploads the zip to CurseForge and pushes main, the
        branch and the tag to origin.
 
@@ -30,7 +31,7 @@
 
 .PARAMETER DryRun
     Runs every check and the build, then stops. Commits, tags, uploads and pushes nothing,
-    and puts the TOC back.
+    and puts the TOCs back.
 
 .PARAMETER Yes
     Does not ask before committing and uploading.
@@ -65,6 +66,9 @@ $tocPath   = Join-Path $root 'AllExtensions\AllExtensions.toc'
 $clPath    = Join-Path $root 'CHANGELOG.md'
 $tocRel    = 'AllExtensions/AllExtensions.toc'
 $clRel     = 'CHANGELOG.md'
+# The TOC of every addon folder: the core's, and those of its modules and integrations.
+. (Join-Path $PSScriptRoot 'Addons.ps1')
+$tocRels   = @(Get-AddonFolders $root | ForEach-Object { "$_/$_.toc" })
 $remote    = 'origin'
 $cfSite    = if ($env:AE_CURSEFORGE_SITE) { $env:AE_CURSEFORGE_SITE } else { 'https://wow.curseforge.com' }  # override: tests only
 $draftMark = '<!-- draft:'
@@ -103,19 +107,21 @@ if ($branch -ne 'develop' -and -not $isHotfix) {
     throw "Release from develop or a hotfix/* branch, not '$branch'."
 }
 
-# Only the two files a release changes may be modified; anything else would end up in the zip
-# without being in the commit.
+# Only the files a release changes may be modified (the changelog and the TOCs); anything else
+# would end up in the zip without being in the commit.
 $dirty = @(Invoke-Git status --porcelain --untracked-files=all | ForEach-Object { $_.Substring(3).Trim('"') } |
-    Where-Object { $_ -ne $tocRel -and $_ -ne $clRel })
+    Where-Object { $tocRels -notcontains $_ -and $_ -ne $clRel })
 if ($dirty.Count -gt 0) {
     throw "Commit or stash these first: $($dirty -join ', ')"
 }
-# ...and the TOC only in its version line.
+# ...and a TOC only in its version line.
 $versionLine = '(?m)^## Version:[ \t]*\S+'
-$headToc = (Invoke-Git show "HEAD:$tocRel") -join "`n"
-$workToc = (Read-Text $tocPath) -replace "`r", ''
-if (($headToc.TrimEnd() -replace $versionLine, '') -ne ($workToc.TrimEnd() -replace $versionLine, '')) {
-    throw "The TOC has changes besides its version line. Commit or stash them first."
+foreach ($rel in $tocRels) {
+    $headToc = (Invoke-Git show "HEAD:$rel") -join "`n"
+    $workToc = (Read-Text (Join-Path $root $rel)) -replace "`r", ''
+    if (($headToc.TrimEnd() -replace $versionLine, '') -ne ($workToc.TrimEnd() -replace $versionLine, '')) {
+        throw "$rel has changes besides its version line. Commit or stash them first."
+    }
 }
 
 Write-Step "Fetching $remote"
@@ -280,12 +286,20 @@ foreach ($i in $interfaces) {
 
 # --- build ----------------------------------------------------------------------------
 
-$tocChanged = $false
-$newToc = [regex]::Replace($toc, '(?m)^## Version:[ \t]*\S+', "## Version: $Version")
-if ($newToc -ne $toc) {
-    if ($resume) { throw "The TOC version is not $Version, but $tag already exists. Check out the tagged commit." }
-    Write-Text $tocPath $newToc
-    $tocChanged = $true
+# Every addon folder gets the version. $tocBefore keeps what to put back if the release stops.
+$tocBefore = @{}
+foreach ($rel in $tocRels) {
+    $path = Join-Path $root $rel
+    $old = Read-Text $path
+    $new = [regex]::Replace($old, $versionLine, "## Version: $Version")
+    if ($new -ne $old) {
+        if ($resume) { throw "The version in $rel is not $Version, but $tag already exists. Check out the tagged commit." }
+        Write-Text $path $new
+        $tocBefore[$path] = $old
+    }
+}
+function Restore-Tocs {
+    foreach ($path in $tocBefore.Keys) { Write-Text $path $tocBefore[$path] }
 }
 
 $zip = Join-Path $root "dist\AllExtensions-$Version.zip"
@@ -293,7 +307,7 @@ try {
     Write-Step 'Building (tests and zip)'
     & (Join-Path $PSScriptRoot 'Build.ps1') | Out-Host
 } catch {
-    if ($tocChanged) { Write-Text $tocPath $toc }
+    Restore-Tocs
     throw
 }
 if (-not (Test-Path -LiteralPath $zip)) { throw "The build did not write $zip." }
@@ -314,7 +328,7 @@ Write-Host $notes
 Write-Host ''
 
 if ($DryRun) {
-    if ($tocChanged) { Write-Text $tocPath $toc }
+    Restore-Tocs
     Write-Host 'Dry run: nothing was committed, tagged, uploaded or pushed.'
     exit 0
 }
@@ -322,8 +336,8 @@ if ($DryRun) {
 if (-not $Yes) {
     $answer = Read-Host "Commit, tag, upload to CurseForge and push? [y/N]"
     if ($answer -notmatch '^(y|yes)$') {
-        if ($tocChanged) { Write-Text $tocPath $toc }
-        Write-Host 'Stopped. The TOC is back as it was; CHANGELOG.md keeps your section.'
+        Restore-Tocs
+        Write-Host 'Stopped. The TOCs are back as they were; CHANGELOG.md keeps your section.'
         exit 1
     }
 }
@@ -334,7 +348,8 @@ New-Item -ItemType Directory -Force $scratch | Out-Null
 # --- commit, main, tag ----------------------------------------------------------------
 
 if (-not $resume) {
-    Invoke-Git add -- $tocRel $clRel
+    $addArgs = @('add', '--') + $tocRels + @($clRel)
+    Invoke-Git @addArgs
     if (-not (Test-Git diff --cached --quiet)) {
         $msg = "[$seedling] release: $Version"
         $msgFile = Join-Path $scratch 'commit.txt'
@@ -406,22 +421,22 @@ if ($isHotfix) {
     Write-Text $mergeFile ($mergeMsg + "`n")
     & git -C $root merge --no-ff -F $mergeFile main
     if ($LASTEXITCODE -ne 0) {
-        # The version line and the changelog differ on every hotfix; settle those two here.
+        # The version lines and the changelog differ on every hotfix; settle those here.
         $conflicts = @(Invoke-Git diff --name-only --diff-filter=U)
-        if ($conflicts -contains $tocRel) {
+        foreach ($rel in ($tocRels | Where-Object { $conflicts -contains $_ })) {
             # Three-way merge of the TOC with each side's version line set to develop's.
-            $devToc = (Invoke-Git show ":2:$tocRel") -join "`n"
+            $devToc = (Invoke-Git show ":2:$rel") -join "`n"
             $devVersion = [regex]::Match($devToc, '(?m)^## Version:[ \t]*(\S+)').Groups[1].Value
             $parts = @{}
             foreach ($stage in 1, 2, 3) {
-                $text = ((Invoke-Git show ":${stage}:$tocRel") -join "`n") -replace $versionLine, "## Version: $devVersion"
+                $text = ((Invoke-Git show ":${stage}:$rel") -join "`n") -replace $versionLine, "## Version: $devVersion"
                 $parts[$stage] = Join-Path $scratch "toc.$stage"
                 Write-Text $parts[$stage] ($text + "`n")
             }
             & git -C $root merge-file -q $parts[2] $parts[1] $parts[3]
             if ($LASTEXITCODE -eq 0) {
-                Copy-Item -LiteralPath $parts[2] -Destination $tocPath -Force
-                Invoke-Git add -- $tocRel
+                Copy-Item -LiteralPath $parts[2] -Destination (Join-Path $root $rel) -Force
+                Invoke-Git add -- $rel
             }
         }
         if ($conflicts -contains $clRel) {

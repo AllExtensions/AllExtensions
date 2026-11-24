@@ -1,35 +1,55 @@
 <#
 .SYNOPSIS
-    Copies AllExtensions into the game's AddOns folder.
+    Copies AllExtensions and its modules into the game's AddOns folder.
 
 .DESCRIPTION
-    Makes <AddOns>\AllExtensions an exact copy of the addon folder here: changed files are
-    replaced and files that no longer exist here are removed there. Saved settings live in
-    the game's WTF folder and are not touched.
+    Makes <AddOns>\<folder> an exact copy of each addon folder at the top of the repository
+    (AllExtensions, its modules and integrations): changed files are replaced and files that
+    no longer exist here are removed there. Other folders in AddOns are left alone, so a
+    module from somewhere else stays. Saved settings live in the game's WTF folder and are
+    not touched.
 
-    Changed Lua files are picked up by /reload. A first install, a changed TOC or a new file
-    needs a full restart of the game.
+    Changed Lua files are picked up by /reload. A first install, a new folder, a changed TOC
+    or a new file needs a full restart of the game.
 
 .PARAMETER AddOns
     The game's AddOns folder.
 
+.PARAMETER Examples
+    Also installs the example module and integration from examples\.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\Install.ps1
 #>
-param([string]$AddOns = 'E:\World of Warcraft\_forever_\Interface\AddOns')
+param(
+    [string]$AddOns = 'E:\World of Warcraft\_forever_\Interface\AddOns',
+    [switch]$Examples
+)
 
 $ErrorActionPreference = 'Stop'
 
-$root   = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $root 'AllExtensions'
+$root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Addons.ps1')
 if (-not (Test-Path -LiteralPath $AddOns -PathType Container)) { throw "No such folder: $AddOns" }
-$target = Join-Path $AddOns 'AllExtensions'
 
-# /MIR: mirror. Robocopy's exit codes below 8 mean success (1 = files copied, 0 = nothing to do).
-& robocopy $source $target /MIR /NJH /NJS /NDL /NP /NFL /XF *.bak | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE" }
+$places = @($root)
+if ($Examples) { $places += (Join-Path $root 'examples') }
+
+$count = 0
+$installed = @()
+foreach ($place in $places) {
+    foreach ($name in (Get-AddonFolders $place)) {
+        $target = Join-Path $AddOns $name
+        # /MIR: mirror. Robocopy's exit codes below 8 mean success (1 = files copied, 0 = nothing to do).
+        & robocopy (Join-Path $place $name) $target /MIR /NJH /NJS /NDL /NP /NFL /XF *.bak | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $name with exit code $LASTEXITCODE" }
+        $count += (Get-ChildItem -LiteralPath $target -Recurse -File).Count
+        $installed += $name
+    }
+}
 $global:LASTEXITCODE = 0
 
-$version = ((Get-Content -LiteralPath (Join-Path $target 'AllExtensions.toc')) -match '^## Version:') -replace '^## Version:\s*', ''
-$count = (Get-ChildItem -LiteralPath $target -Recurse -File).Count
-"AllExtensions $version installed: $count files in $target"
+$toc = Join-Path $AddOns 'AllExtensions\AllExtensions.toc'
+$version = ((Get-Content -LiteralPath $toc) -match '^## Version:') -replace '^## Version:\s*', ''
+"AllExtensions $version installed: $($installed.Count) folders, $count files in $AddOns"
+$installed | ForEach-Object { "  $_" }

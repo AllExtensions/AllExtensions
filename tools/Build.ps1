@@ -3,9 +3,14 @@
     Tests AllExtensions and packs it for upload.
 
 .DESCRIPTION
-    Runs the offline tests, checks that every file the TOC lists exists, and writes
-    dist\AllExtensions-<version>.zip. The version is read from the TOC. The zip holds one
-    folder, AllExtensions, with the addon plus LICENSE.txt and CHANGELOG.md.
+    Runs the offline tests, checks every addon folder (the files its TOC lists exist, every Lua
+    file is listed) and writes dist\AllExtensions-<version>.zip. The version is read from the
+    core's TOC. The zip holds one folder per addon: AllExtensions and each module and
+    integration at the top of the repository. LICENSE.txt and CHANGELOG.md go into the
+    AllExtensions folder.
+
+    An addon folder is a folder at the top of the repository with a TOC of its own name
+    (tools\Addons.ps1). The folders under examples\ and tests\ are not packed.
 
 .PARAMETER SkipTests
     Pack without running the tests (when Python or lupa is not installed).
@@ -17,30 +22,40 @@ param([switch]$SkipTests)
 
 $ErrorActionPreference = 'Stop'
 
-$root  = Split-Path -Parent $PSScriptRoot
-$addon = Join-Path $root 'AllExtensions'
-$toc   = Join-Path $addon 'AllExtensions.toc'
+$root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Addons.ps1')
+$addons = @(Get-AddonFolders $root)
 
-$tocLines = Get-Content -LiteralPath $toc -Encoding UTF8
-$versionLine = $tocLines | Where-Object { $_ -match '^## Version:\s*(\S+)\s*$' } | Select-Object -First 1
-if (-not $versionLine) { throw "No '## Version:' line in $toc" }
+$coreToc = Join-Path $root 'AllExtensions\AllExtensions.toc'
+$versionLine = Get-Content -LiteralPath $coreToc -Encoding UTF8 | Where-Object { $_ -match '^## Version:\s*(\S+)\s*$' } | Select-Object -First 1
+if (-not $versionLine) { throw "No '## Version:' line in $coreToc" }
 $version = ($versionLine -replace '^## Version:\s*', '').Trim()
 
-# Every file the TOC lists must be there: a missing one only shows in game as a silent gap.
-$missing = @()
-foreach ($line in $tocLines) {
-    $file = $line.Trim()
-    if ($file -eq '' -or $file.StartsWith('#')) { continue }
-    if (-not (Test-Path -LiteralPath (Join-Path $addon $file))) { $missing += $file }
-}
-if ($missing.Count -gt 0) { throw "The TOC lists files that do not exist: $($missing -join ', ')" }
+foreach ($name in $addons) {
+    $addon = Join-Path $root $name
+    $tocLines = Get-Content -LiteralPath (Join-Path $addon "$name.toc") -Encoding UTF8
 
-# ...and every Lua file in the folder should be listed, or it never loads.
-$listed = $tocLines | ForEach-Object { $_.Trim().ToLower() }
-$unlisted = Get-ChildItem -LiteralPath $addon -Recurse -File -Filter '*.lua' |
-    ForEach-Object { $_.FullName.Substring($addon.Length + 1) } |
-    Where-Object { $listed -notcontains $_.ToLower() }
-if ($unlisted) { throw "Lua files the TOC does not list: $($unlisted -join ', ')" }
+    # Every file the TOC lists must be there: a missing one only shows in game as a silent gap.
+    $missing = @()
+    foreach ($line in $tocLines) {
+        $file = $line.Trim()
+        if ($file -eq '' -or $file.StartsWith('#')) { continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $addon $file))) { $missing += $file }
+    }
+    if ($missing.Count -gt 0) { throw "The TOC of $name lists files that do not exist: $($missing -join ', ')" }
+
+    # ...and every Lua file in the folder should be listed, or it never loads.
+    $listed = $tocLines | ForEach-Object { $_.Trim().ToLower() }
+    $unlisted = Get-ChildItem -LiteralPath $addon -Recurse -File -Filter '*.lua' |
+        ForEach-Object { $_.FullName.Substring($addon.Length + 1) } |
+        Where-Object { $listed -notcontains $_.ToLower() }
+    if ($unlisted) { throw "Lua files the TOC of $name does not list: $($unlisted -join ', ')" }
+
+    # A module is loaded by the core, never by the game itself.
+    if ($name -ne 'AllExtensions' -and -not ($tocLines -match '^## LoadOnDemand:\s*1\s*$')) {
+        throw "The TOC of $name needs '## LoadOnDemand: 1'."
+    }
+}
 
 if (-not (Select-String -LiteralPath (Join-Path $root 'CHANGELOG.md') -Pattern ("^## " + [regex]::Escape($version) + "\s*$") -Quiet)) {
     throw "CHANGELOG.md has no section '## $version'."
@@ -63,10 +78,13 @@ if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Confir
 # writes backslashes, which other unpackers turn into file names instead of folders.
 $skip = '\.(bak|orig|tmp|psd|xcf)$|(^|\\)(\.|Thumbs\.db$|desktop\.ini$)'
 $entries = @()
-foreach ($f in Get-ChildItem -LiteralPath $addon -Recurse -File) {
-    $rel = $f.FullName.Substring($addon.Length + 1)
-    if ($rel -match $skip) { continue }
-    $entries += [pscustomobject]@{ Path = $f.FullName; Name = 'AllExtensions/' + $rel.Replace('\', '/') }
+foreach ($name in $addons) {
+    $addon = Join-Path $root $name
+    foreach ($f in Get-ChildItem -LiteralPath $addon -Recurse -File) {
+        $rel = $f.FullName.Substring($addon.Length + 1)
+        if ($rel -match $skip) { continue }
+        $entries += [pscustomobject]@{ Path = $f.FullName; Name = "$name/" + $rel.Replace('\', '/') }
+    }
 }
 $entries += [pscustomobject]@{ Path = (Join-Path $root 'LICENSE');      Name = 'AllExtensions/LICENSE.txt' }
 $entries += [pscustomobject]@{ Path = (Join-Path $root 'CHANGELOG.md'); Name = 'AllExtensions/CHANGELOG.md' }
@@ -82,5 +100,5 @@ try {
 }
 
 $size = [math]::Round((Get-Item -LiteralPath $zipPath).Length / 1KB)
-"AllExtensions ${version}: $($entries.Count) files, $size KB"
+"AllExtensions ${version}: $($addons.Count) addon folders, $($entries.Count) files, $size KB"
 $zipPath
