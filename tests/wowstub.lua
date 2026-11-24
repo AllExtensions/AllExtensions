@@ -1,0 +1,752 @@
+-- A stand-in for the game client, enough to load AllExtensions outside the game and walk
+-- through its window. It is strict on purpose: calling a widget method that the game does not
+-- have, or passing nil where the game wants a number, is an error here too. So a typo fails
+-- the tests instead of showing up in the game.
+--
+-- What it cannot tell: how things look, and whether another addon's internals still match.
+
+local stub = {
+    loaded = {},      -- addon name -> true (loaded)
+    installed = {},   -- addon name -> true (in the AddOns folder, maybe not enabled)
+    meta = {},        -- addon name -> { Version = "...", IconTexture = "..." }
+    cvars = {},
+    money = 0,
+    now = 1000,       -- GetTime()
+    clock = 1700000000, -- time()
+    keys = {},        -- ALT / CTRL / SHIFT -> true while "held"
+    errors = {},      -- what reached the error handler
+    reloads = 0,
+    sounds = 0,
+    undefined = {},   -- globals read that do not exist here (reviewed by the runner)
+    frames = {},
+    timers = {},
+    slash = {},       -- commands sent to another addon's slash handler
+    class = "MAGE",
+    level = 30,
+    npcNames = {},
+}
+_G.WowStub = stub
+
+local unpack = unpack
+
+---------------------------------------------------------------------------------------------
+-- Argument checks
+---------------------------------------------------------------------------------------------
+
+local function num(v, what)
+    if type(v) ~= "number" then error(what .. ": number expected, got " .. type(v), 3) end
+end
+
+local function numOrNil(v, what)
+    if v ~= nil and type(v) ~= "number" then error(what .. ": number expected, got " .. type(v), 3) end
+end
+
+local POINTS = { TOPLEFT = 1, TOP = 1, TOPRIGHT = 1, LEFT = 1, CENTER = 1, RIGHT = 1, BOTTOMLEFT = 1, BOTTOM = 1, BOTTOMRIGHT = 1 }
+local LAYERS = { BACKGROUND = 1, BORDER = 1, ARTWORK = 1, OVERLAY = 1, HIGHLIGHT = 1 }
+local STRATA = { BACKGROUND = 1, LOW = 1, MEDIUM = 1, HIGH = 1, DIALOG = 1, FULLSCREEN = 1, FULLSCREEN_DIALOG = 1, TOOLTIP = 1 }
+local SCRIPTS = {}
+for name in ("OnShow OnHide OnEvent OnUpdate OnClick OnEnter OnLeave OnMouseDown OnMouseUp OnMouseWheel OnDragStart "
+    .. "OnDragStop OnSizeChanged OnValueChanged OnTextChanged OnEscapePressed OnEnterPressed PostClick PreClick "
+    .. "OnDoubleClick OnVerticalScroll OnScrollRangeChanged OnTooltipCleared OnKeyDown OnKeyUp OnReceiveDrag "
+    .. "OnHyperlinkClick OnHyperlinkEnter OnHyperlinkLeave OnEditFocusLost OnEditFocusGained OnChar OnLoad"):gmatch("%S+") do
+    SCRIPTS[name] = true
+end
+
+---------------------------------------------------------------------------------------------
+-- Widgets
+---------------------------------------------------------------------------------------------
+
+local function class(parent)
+    local c = {}
+    c.__index = c
+    if parent then setmetatable(c, { __index = parent }) end
+    return c
+end
+
+local Region = class()
+local function isRegion(v) return type(v) == "table" and v._isRegion end
+
+-- Layout. Where a region sits follows from its anchors, as in the game: stub.Rect(region)
+-- returns left, bottom, width, height with the origin at the screen's bottom-left corner.
+-- Results are kept until anything that can move things changes (touch()).
+local layoutGen = 0
+local function touch() layoutGen = layoutGen + 1 end
+
+local function pointXY(region, point)
+    local left, bottom, w, h = stub.Rect(region)
+    local x = point:find("LEFT") and left or point:find("RIGHT") and left + w or left + w / 2
+    local y = point:find("TOP") and bottom + h or point:find("BOTTOM") and bottom or bottom + h / 2
+    return x, y
+end
+
+function stub.Rect(r)
+    local known = r._rect
+    if known and known[1] == layoutGen then return known[2], known[3], known[4], known[5] end
+    r._rect = { layoutGen, 0, 0, r._w or 0, r._h or 0 } -- so a loop of anchors ends
+    local left, bottom, w, h
+    local parent = r._parent
+    if parent and parent._type == "ScrollFrame" and parent._scrollChild == r then
+        local pl, pb, _, ph = stub.Rect(parent)
+        w, h = r._w or 0, r._h or 0
+        left, bottom = pl, pb + ph - h + (parent._scroll or 0)
+    else
+        w, h = r._w, r._h
+        local xs, ys = {}, {}
+        for point, p in pairs(r._points) do
+            local ax, ay = pointXY(p[1] or UIParent, p[2])
+            local hx = point:find("LEFT") and "LEFT" or point:find("RIGHT") and "RIGHT" or "CENTER"
+            local vy = point:find("TOP") and "TOP" or point:find("BOTTOM") and "BOTTOM" or "MIDDLE"
+            xs[hx], ys[vy] = ax + p[3], ay + p[4]
+        end
+        if xs.LEFT and xs.RIGHT then w = xs.RIGHT - xs.LEFT end
+        if ys.TOP and ys.BOTTOM then h = ys.TOP - ys.BOTTOM end
+        if r._type == "FontString" then
+            if not w or w <= 0 then w = r:GetUnboundedStringWidth() end
+            if not h or h <= 0 then h = r:_linesFor(w) * r:GetLineHeight() end
+        end
+        w, h = w or 0, h or 0
+        left = xs.LEFT or (xs.RIGHT and xs.RIGHT - w) or (xs.CENTER and xs.CENTER - w / 2) or 0
+        bottom = ys.BOTTOM or (ys.TOP and ys.TOP - h) or (ys.MIDDLE and ys.MIDDLE - h / 2) or 0
+    end
+    r._rect = { layoutGen, left, bottom, w, h }
+    return left, bottom, w, h
+end
+
+function Region:SetPoint(point, a, b, c, d)
+    if not POINTS[point] then error("SetPoint: bad point " .. tostring(point), 2) end
+    -- (point), (point, x, y), (point, relativeTo), (point, relativeTo, relPoint), (.., x, y)
+    local rel, relPoint, x, y
+    if type(a) == "number" then
+        x, y = a, b
+        num(b, "SetPoint y")
+    else
+        rel, relPoint = a, b
+        if rel ~= nil and not isRegion(rel) then error("SetPoint: relativeTo is not a region (" .. type(rel) .. ")", 2) end
+        if type(relPoint) == "number" then
+            x, y, relPoint = relPoint, c, nil
+            num(y, "SetPoint y")
+        else
+            if relPoint ~= nil and not POINTS[relPoint] then error("SetPoint: bad relative point " .. tostring(relPoint), 2) end
+            x, y = c, d
+            numOrNil(x, "SetPoint x")
+            numOrNil(y, "SetPoint y")
+        end
+    end
+    self._points[point] = { rel or self._parent, relPoint or point, x or 0, y or 0 }
+    touch()
+end
+function Region:ClearAllPoints() self._points = {} touch() end
+function Region:SetAllPoints(other)
+    if other ~= nil and not isRegion(other) then error("SetAllPoints: not a region", 2) end
+    self._points = { TOPLEFT = { other or self._parent, "TOPLEFT", 0, 0 }, BOTTOMRIGHT = { other or self._parent, "BOTTOMRIGHT", 0, 0 } }
+    touch()
+end
+function Region:GetPoint()
+    for point, p in pairs(self._points) do return point, p[1], p[2], p[3], p[4] end
+end
+function Region:GetNumPoints() local n = 0 for _ in pairs(self._points) do n = n + 1 end return n end
+function Region:SetSize(w, h) num(w, "SetSize width") num(h, "SetSize height") self._w, self._h = w, h touch() self:_sized() end
+function Region:SetWidth(w) num(w, "SetWidth") self._w = w touch() self:_sized() end
+function Region:SetHeight(h) num(h, "SetHeight") self._h = h touch() self:_sized() end
+function Region:_sized() end
+function Region:GetWidth() local _, _, w = stub.Rect(self) return w end
+function Region:GetHeight() local _, _, _, h = stub.Rect(self) return h end
+function Region:GetSize() local _, _, w, h = stub.Rect(self) return w, h end
+-- positions are in the frame's own scale, as in the game
+function Region:GetLeft() local l = stub.Rect(self) return l / self:GetEffectiveScale() end
+function Region:GetRight() local l, _, w = stub.Rect(self) return (l + w) / self:GetEffectiveScale() end
+function Region:GetTop() local _, b, _, h = stub.Rect(self) return (b + h) / self:GetEffectiveScale() end
+function Region:GetBottom() local _, b = stub.Rect(self) return b / self:GetEffectiveScale() end
+function Region:GetCenter()
+    local l, b, w, h = stub.Rect(self)
+    local s = self:GetEffectiveScale()
+    return (l + w / 2) / s, (b + h / 2) / s
+end
+function Region:GetParent() return self._parent end
+function Region:GetName() return self._name end
+function Region:GetObjectType() return self._type end
+function Region:IsObjectType(t) return self._type == t end
+function Region:SetAlpha(a) num(a, "SetAlpha") self._alpha = a end
+function Region:GetAlpha() return self._alpha or 1 end
+function Region:GetScale() return self._scale or 1 end
+function Region:GetEffectiveScale() return (self._scale or 1) * (self._parent and self._parent:GetEffectiveScale() or 1) end
+function Region:IsMouseOver() return self._mouseOver or false end
+function Region:IsShown() return self._shown end
+function Region:IsVisible()
+    local f = self
+    while f do
+        if not f._shown then return false end
+        f = f._parent
+    end
+    return true
+end
+function Region:Show() self:SetShown(true) end
+function Region:Hide() self:SetShown(false) end
+function Region:SetShown(shown)
+    if type(shown) ~= "boolean" and shown ~= nil then error("SetShown: boolean expected, got " .. type(shown), 2) end
+    shown = shown and true or false
+    if self._shown == shown then return end
+    local wasVisible = self:IsVisible()
+    self._shown = shown
+    local isVisible = self:IsVisible()
+    if wasVisible ~= isVisible then self:_visibility(isVisible) end
+end
+function Region:_visibility() end
+function Region:SetDrawLayer(layer, sub) if not LAYERS[layer] then error("bad draw layer " .. tostring(layer), 2) end numOrNil(sub, "sublevel") end
+function Region:GetDrawLayer() return self._layer or "ARTWORK", 0 end
+function Region:SetParent(p) self._parent = p touch() end
+function Region:SetIgnoreParentAlpha() end
+function Region:SetIgnoreParentScale() end
+
+-- Textures ---------------------------------------------------------------------------------
+local Texture = class(Region)
+function Texture:SetTexture(path, ...)
+    if path ~= nil and type(path) ~= "string" and type(path) ~= "number" then error("SetTexture: path expected, got " .. type(path), 2) end
+    self._texture = path
+end
+function Texture:GetTexture() return self._texture end
+function Texture:SetAtlas(atlas) self._texture = atlas end
+function Texture:SetColorTexture(r, g, b, a)
+    num(r, "SetColorTexture r") num(g, "SetColorTexture g") num(b, "SetColorTexture b") numOrNil(a, "SetColorTexture a")
+    self._texture, self._colorTex = "color", { r, g, b, a or 1 }
+end
+function Texture:SetVertexColor(r, g, b, a) num(r, "SetVertexColor r") num(g, "SetVertexColor g") num(b, "SetVertexColor b") numOrNil(a, "SetVertexColor a") self._vc = { r, g, b, a or 1 } end
+function Texture:GetVertexColor() local c = self._vc or { 1, 1, 1, 1 } return c[1], c[2], c[3], c[4] end
+function Texture:SetTexCoord(...)
+    local n = select("#", ...)
+    if n ~= 4 and n ~= 8 then error("SetTexCoord: 4 or 8 numbers, got " .. n, 2) end
+    for i = 1, n do num((select(i, ...)), "SetTexCoord") end
+    self._coords = { ... }
+end
+function Texture:GetTexCoord() return unpack(self._coords or { 0, 1, 0, 1 }) end
+function Texture:SetBlendMode(mode)
+    if mode ~= "ADD" and mode ~= "BLEND" and mode ~= "DISABLE" and mode ~= "ALPHAKEY" and mode ~= "MOD" then error("bad blend mode " .. tostring(mode), 2) end
+    self._blend = mode
+end
+function Texture:SetDesaturated(on) self._desat = on and true or false end
+function Texture:IsDesaturated() return self._desat or false end
+function Texture:SetRotation(r) num(r, "SetRotation") end
+function Texture:AddMaskTexture() end
+function Texture:SetHorizTile() end
+function Texture:SetVertTile() end
+function Texture:SetSnapToPixelGrid() end
+function Texture:SetTexelSnappingBias() end
+
+-- Font strings -----------------------------------------------------------------------------
+local FontString = class(Region)
+function FontString:SetText(text)
+    if text ~= nil and type(text) ~= "string" and type(text) ~= "number" then error("SetText: string expected, got " .. type(text), 2) end
+    self._text = text ~= nil and tostring(text) or nil
+    touch()
+end
+function FontString:SetFormattedText(fmt, ...) self._text = fmt:format(...) touch() end
+function FontString:GetText() return self._text end
+function FontString:SetFont(font, size, flags)
+    if type(font) ~= "string" then error("SetFont: font path expected, got " .. type(font), 2) end
+    num(size, "SetFont size")
+    self._font, self._fontSize, self._fontFlags = font, size, flags
+    touch()
+    return true
+end
+function FontString:GetFont() return self._font or "Fonts\\FRIZQT__.TTF", self._fontSize or 12, self._fontFlags or "" end
+function FontString:SetFontObject() end
+function FontString:GetFontObject() return _G.GameFontNormal end
+function FontString:SetTextColor(r, g, b, a) num(r, "SetTextColor r") num(g, "SetTextColor g") num(b, "SetTextColor b") numOrNil(a, "SetTextColor a") self._color = { r, g, b, a or 1 } end
+function FontString:GetTextColor() local c = self._color or { 1, 1, 1, 1 } return c[1], c[2], c[3], c[4] end
+function FontString:SetJustifyH(j)
+    if j ~= "LEFT" and j ~= "CENTER" and j ~= "RIGHT" then error("bad JustifyH " .. tostring(j), 2) end
+    self._justifyH = j
+end
+function FontString:SetJustifyV(j) if j ~= "TOP" and j ~= "MIDDLE" and j ~= "BOTTOM" then error("bad JustifyV " .. tostring(j), 2) end end
+function FontString:SetWordWrap(on) self._wrap = on and true or false touch() end
+function FontString:CanWordWrap() return self._wrap ~= false end
+function FontString:SetNonSpaceWrap() end
+function FontString:SetIndentedWordWrap() end
+function FontString:SetSpacing(s) num(s, "SetSpacing") end
+function FontString:SetMaxLines(n) num(n, "SetMaxLines") end
+function FontString:SetShadowColor() end
+function FontString:SetShadowOffset() end
+local function plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")) end
+function FontString:GetUnboundedStringWidth()
+    -- stub.Measure: real font metrics, set by tests\render.py so its pictures match the layout
+    if stub.Measure then return stub.Measure(plain(self._text), self._fontSize or 12) end
+    return #plain(self._text) * (self._fontSize or 12) * 0.5
+end
+function FontString:GetStringWidth()
+    local w = self:GetUnboundedStringWidth()
+    if self._w and self._w > 0 and w > self._w then return self._w end
+    return w
+end
+function FontString:GetWrappedWidth() return self:GetStringWidth() end
+function FontString:_linesFor(width)
+    local lines = 0
+    for part in (tostring(self._text or "") .. "\n"):gmatch("(.-)\n") do
+        local full = stub.Measure and stub.Measure(plain(part), self._fontSize or 12) or #plain(part) * (self._fontSize or 12) * 0.5
+        if self._wrap == false or not width or width <= 0 then
+            lines = lines + 1
+        else
+            lines = lines + math.max(1, math.ceil(full / width))
+        end
+    end
+    return math.max(1, lines)
+end
+function FontString:GetNumLines() return self:_linesFor(self._w) end
+function FontString:GetStringHeight() return self:GetNumLines() * ((self._fontSize or 12) + 2) end
+function FontString:GetLineHeight() return (self._fontSize or 12) + 2 end
+function FontString:IsTruncated()
+    return self._wrap == false and self._w ~= nil and self._w > 0 and self:GetUnboundedStringWidth() > self._w
+end
+
+-- Frames -----------------------------------------------------------------------------------
+local Frame = class(Region)
+function Frame:_visibility(visible)
+    local script = self._scripts[visible and "OnShow" or "OnHide"]
+    if script then script(self) end
+    for _, child in ipairs(self._children) do
+        if child._shown then child:_visibility(visible) end
+    end
+end
+function Frame:_sized()
+    local script = self._scripts.OnSizeChanged
+    -- The laid-out size, as in the game: a frame sized by two anchors has no _w of its own.
+    if script then script(self, self:GetWidth(), self:GetHeight()) end
+end
+function Frame:SetScript(name, fn)
+    if not SCRIPTS[name] then error("SetScript: unknown script " .. tostring(name), 2) end
+    if fn ~= nil and type(fn) ~= "function" then error("SetScript: function expected, got " .. type(fn), 2) end
+    self._scripts[name] = fn
+end
+function Frame:GetScript(name) return self._scripts[name] end
+function Frame:HasScript(name) return SCRIPTS[name] or false end
+function Frame:HookScript(name, fn)
+    if not SCRIPTS[name] then error("HookScript: unknown script " .. tostring(name), 2) end
+    if type(fn) ~= "function" then error("HookScript: function expected", 2) end
+    local old = self._scripts[name]
+    self._scripts[name] = old and function(...) old(...) fn(...) end or fn
+end
+function Frame:RegisterEvent(event)
+    if type(event) ~= "string" then error("RegisterEvent: string expected", 2) end
+    self._events[event] = true
+end
+function Frame:RegisterUnitEvent(event) self._events[event] = true end
+function Frame:UnregisterEvent(event) self._events[event] = nil end
+function Frame:UnregisterAllEvents() self._events = {} end
+function Frame:IsEventRegistered(event) return self._events[event] or false end
+function Frame:CreateTexture(name, layer, template, sub)
+    if layer ~= nil and not LAYERS[layer] then error("CreateTexture: bad layer " .. tostring(layer), 2) end
+    numOrNil(sub, "CreateTexture sublevel")
+    if sub and (sub < -8 or sub > 7) then error("CreateTexture: sublevel out of range " .. sub, 2) end
+    local t = stub.NewRegion(Texture, "Texture", name, self, layer)
+    t._sub = sub or 0
+    return t
+end
+function Frame:CreateMaskTexture() return stub.NewRegion(Texture, "MaskTexture", nil, self) end
+function Frame:CreateFontString(name, layer, template)
+    if layer ~= nil and not LAYERS[layer] then error("CreateFontString: bad layer " .. tostring(layer), 2) end
+    if template ~= nil and not _G[template] then error("CreateFontString: unknown font " .. tostring(template), 2) end
+    return stub.NewRegion(FontString, "FontString", name, self, layer)
+end
+function Frame:SetFrameStrata(s) if not STRATA[s] then error("bad strata " .. tostring(s), 2) end self._strata = s end
+function Frame:GetFrameStrata() return self._strata or "MEDIUM" end
+function Frame:SetFrameLevel(l) num(l, "SetFrameLevel") self._level = l end
+function Frame:GetFrameLevel() return self._level or 1 end
+function Frame:SetToplevel() end
+function Frame:SetFixedFrameStrata() end
+function Frame:SetFixedFrameLevel() end
+function Frame:Raise() end
+function Frame:Lower() end
+function Frame:EnableMouse(on) self._mouse = on and true or false end
+function Frame:IsMouseEnabled() return self._mouse or false end
+function Frame:SetMouseClickEnabled() end
+function Frame:SetMouseMotionEnabled() end
+function Frame:EnableMouseWheel() end
+function Frame:EnableKeyboard() end
+function Frame:SetPropagateKeyboardInput() end
+function Frame:SetMovable() end
+function Frame:SetResizable() end
+function Frame:SetUserPlaced() end
+function Frame:RegisterForDrag() end
+function Frame:StartMoving() end
+function Frame:StopMovingOrSizing() end
+function Frame:SetClampedToScreen() end
+function Frame:SetClipsChildren() end
+function Frame:SetHitRectInsets() end
+function Frame:SetID(id) self._id = id end
+function Frame:GetID() return self._id or 0 end
+function Frame:SetScale(s) num(s, "SetScale") if s <= 0 then error("SetScale: must be above 0", 2) end self._scale = s touch() end
+function Frame:GetChildren() return unpack(self._children) end
+function Frame:GetNumChildren() return #self._children end
+function Frame:GetRegions() return unpack(self._regions) end
+function Frame:SetAttribute(k, v) self._attributes[k] = v end
+function Frame:GetAttribute(k) return self._attributes[k] end
+function Frame:SetBackdrop(b) if b ~= nil and type(b) ~= "table" then error("SetBackdrop: table expected", 2) end end
+function Frame:ClearBackdrop() end
+function Frame:SetBackdropColor(r, g, b, a) num(r, "SetBackdropColor r") num(g, "SetBackdropColor g") num(b, "SetBackdropColor b") numOrNil(a, "SetBackdropColor a") end
+function Frame:SetBackdropBorderColor(r, g, b, a) num(r, "SetBackdropBorderColor r") num(g, "SetBackdropBorderColor g") num(b, "SetBackdropBorderColor b") numOrNil(a, "SetBackdropBorderColor a") end
+
+local Button = class(Frame)
+function Button:SetText(t) self._text = t end
+function Button:GetText() return self._text end
+function Button:SetFontString(fs) self._fontString = fs end
+function Button:GetFontString() return self._fontString end
+function Button:SetNormalFontObject() end
+function Button:SetHighlightFontObject() end
+function Button:SetDisabledFontObject() end
+local function texSlot(key)
+    return function(self, tex, mode)
+        if type(tex) == "table" then self[key] = tex return end
+        local t = self[key] or stub.NewRegion(Texture, "Texture", nil, self)
+        t:SetTexture(tex)
+        self[key] = t
+    end, function(self) return self[key] end
+end
+Button.SetNormalTexture, Button.GetNormalTexture = texSlot("_normalTex")
+Button.SetPushedTexture, Button.GetPushedTexture = texSlot("_pushedTex")
+Button.SetHighlightTexture, Button.GetHighlightTexture = texSlot("_highlightTex")
+Button.SetDisabledTexture, Button.GetDisabledTexture = texSlot("_disabledTex")
+function Button:RegisterForClicks() end
+function Button:SetPushedTextOffset() end
+function Button:SetMotionScriptsWhileDisabled() end
+function Button:LockHighlight() end
+function Button:UnlockHighlight() end
+function Button:SetButtonState() end
+function Button:GetButtonState() return "NORMAL" end
+function Button:Enable() self._disabled = false end
+function Button:Disable() self._disabled = true end
+function Button:SetEnabled(on)
+    if type(on) ~= "boolean" then error("SetEnabled: boolean expected, got " .. type(on), 2) end
+    self._disabled = not on
+end
+function Button:IsEnabled() return not self._disabled end
+function Button:Click(button)
+    if self._disabled then return end
+    local pre, on, post = self._scripts.PreClick, self._scripts.OnClick, self._scripts.PostClick
+    if pre then pre(self, button or "LeftButton", false) end
+    if on then on(self, button or "LeftButton", false) end
+    if post then post(self, button or "LeftButton", false) end
+end
+
+local CheckButton = class(Button)
+function CheckButton:SetChecked(on) self._checked = on and true or false end
+function CheckButton:GetChecked() return self._checked or false end
+CheckButton.SetCheckedTexture, CheckButton.GetCheckedTexture = texSlot("_checkedTex")
+CheckButton.SetDisabledCheckedTexture, CheckButton.GetDisabledCheckedTexture = texSlot("_disabledCheckedTex")
+
+local ScrollFrame = class(Frame)
+function ScrollFrame:SetScrollChild(child) if not isRegion(child) then error("SetScrollChild: frame expected", 2) end self._scrollChild = child touch() end
+function ScrollFrame:GetScrollChild() return self._scrollChild end
+function ScrollFrame:SetVerticalScroll(v) num(v, "SetVerticalScroll") self._scroll = v touch() end
+function ScrollFrame:GetVerticalScroll() return self._scroll or 0 end
+function ScrollFrame:GetVerticalScrollRange()
+    return math.max(0, (self._scrollChild and self._scrollChild:GetHeight() or 0) - self:GetHeight())
+end
+function ScrollFrame:SetHorizontalScroll() end
+function ScrollFrame:UpdateScrollChildRect() end
+
+local EditBox = class(Frame)
+function EditBox:SetText(t) self._text = tostring(t or "") end
+function EditBox:GetText() return self._text or "" end
+function EditBox:SetAutoFocus() end
+function EditBox:ClearFocus() end
+function EditBox:SetFocus() end
+function EditBox:HighlightText() end
+function EditBox:SetFontObject() end
+function EditBox:SetMultiLine() end
+function EditBox:SetMaxLetters() end
+function EditBox:SetTextInsets() end
+function EditBox:SetCursorPosition() end
+
+-- The shared tooltip: lines are real font strings named <Name>TextLeft<n> / TextRight<n>.
+local Tooltip = class(Frame)
+local function tipLine(self, n)
+    local name = self._name
+    local left = rawget(_G, name .. "TextLeft" .. n)
+    if not left then
+        left = stub.NewRegion(FontString, "FontString", name .. "TextLeft" .. n, self)
+        stub.NewRegion(FontString, "FontString", name .. "TextRight" .. n, self)
+    end
+    return left, rawget(_G, name .. "TextRight" .. n)
+end
+function Tooltip:SetOwner(owner, anchor)
+    if not isRegion(owner) then error("SetOwner: frame expected, got " .. type(owner), 2) end
+    if type(anchor) ~= "string" or not anchor:find("^ANCHOR_") then error("SetOwner: bad anchor " .. tostring(anchor), 2) end
+    self._owner = owner
+    self:ClearLines()
+    self._shown = false
+end
+function Tooltip:GetOwner() return self._owner end
+function Tooltip:IsOwned(frame) return self._owner == frame end
+function Tooltip:ClearLines()
+    for i = 1, self._lines or 0 do
+        local l, r = tipLine(self, i)
+        l:SetText(nil) l._shown = false
+        r:SetText(nil) r._shown = false
+    end
+    self._lines = 0
+end
+function Tooltip:NumLines() return self._lines or 0 end
+function Tooltip:AddLine(text, r, g, b, wrap)
+    if type(text) ~= "string" then error("AddLine: string expected, got " .. type(text), 2) end
+    numOrNil(r, "AddLine r") numOrNil(g, "AddLine g") numOrNil(b, "AddLine b")
+    self._lines = (self._lines or 0) + 1
+    local l, right = tipLine(self, self._lines)
+    l:SetText(text) l._shown = true
+    right:SetText(nil) right._shown = false
+end
+function Tooltip:AddDoubleLine(left, right, r, g, b, r2, g2, b2)
+    if type(left) ~= "string" then error("AddDoubleLine: left string expected, got " .. type(left), 2) end
+    if type(right) ~= "string" then error("AddDoubleLine: right string expected, got " .. type(right), 2) end
+    numOrNil(r, "AddDoubleLine r") numOrNil(r2, "AddDoubleLine r2")
+    self._lines = (self._lines or 0) + 1
+    local l, rr = tipLine(self, self._lines)
+    l:SetText(left) l._shown = true
+    rr:SetText(right) rr._shown = true
+end
+function Tooltip:SetText(text, r, g, b, a, wrap)
+    if type(text) ~= "string" then error("tooltip SetText: string expected, got " .. type(text), 2) end
+    numOrNil(r, "tooltip SetText r")
+    self:ClearLines()
+    self:AddLine(text)
+end
+function Tooltip:SetHyperlink(link)
+    self:ClearLines()
+    local id = tonumber(tostring(link):match("Creature%-0%-0%-0%-0%-(%d+)"))
+    if id and stub.npcNames[id] then self:AddLine(stub.npcNames[id]) end
+end
+function Tooltip:AddTexture() end
+function Tooltip:SetMinimumWidth() end
+function Tooltip:SetPadding() end
+function Tooltip:Text(n) -- test helper: left text of line n
+    local l = rawget(_G, self._name .. "TextLeft" .. n)
+    return l and l:GetText()
+end
+function Tooltip:Lines() -- test helper: all lines as one string
+    local out = {}
+    for i = 1, self._lines or 0 do
+        local l, r = tipLine(self, i)
+        out[#out + 1] = (l:GetText() or "") .. (r._shown and (" | " .. (r:GetText() or "")) or "")
+    end
+    return table.concat(out, "\n")
+end
+
+local TYPES = { Frame = Frame, Button = Button, CheckButton = CheckButton, ScrollFrame = ScrollFrame, EditBox = EditBox, GameTooltip = Tooltip }
+
+function stub.NewRegion(cls, typeName, name, parent, layer)
+    local r = setmetatable({
+        _isRegion = true, _type = typeName, _name = name, _parent = parent, _points = {},
+        _shown = true, _layer = layer,
+        _scripts = {}, _events = {}, _children = {}, _regions = {}, _attributes = {},
+    }, cls)
+    if parent then
+        if cls == Texture or cls == FontString then
+            parent._regions[#parent._regions + 1] = r
+        else
+            parent._children[#parent._children + 1] = r
+        end
+    end
+    if name then _G[name] = r end
+    if cls ~= Texture and cls ~= FontString then stub.frames[#stub.frames + 1] = r end
+    return r
+end
+
+local TEMPLATES = { BackdropTemplate = 1, TooltipBackdropTemplate = 1, GameTooltipTemplate = 1, UIPanelButtonTemplate = 1, SecureActionButtonTemplate = 1 }
+
+function _G.CreateFrame(typeName, name, parent, template)
+    local cls = TYPES[typeName]
+    if not cls then error("CreateFrame: unknown frame type " .. tostring(typeName), 2) end
+    if name ~= nil and type(name) ~= "string" then error("CreateFrame: name must be a string", 2) end
+    if parent ~= nil and not isRegion(parent) then error("CreateFrame: parent is not a frame", 2) end
+    if template ~= nil then
+        for t in tostring(template):gmatch("[^, ]+") do
+            if not TEMPLATES[t] then error("CreateFrame: unknown template " .. t, 2) end
+        end
+    end
+    local f = stub.NewRegion(cls, typeName, name, parent)
+    if typeName == "GameTooltip" then f._shown = false end
+    return f
+end
+
+---------------------------------------------------------------------------------------------
+-- The game's own frames and fonts
+---------------------------------------------------------------------------------------------
+
+for _, font in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNormalLarge", "GameFontNormalHuge", "GameFontHighlight",
+    "GameFontHighlightSmall", "GameFontHighlightLarge", "GameFontDisable", "GameFontDisableSmall" }) do
+    _G[font] = { GetFont = function() return "Fonts\\FRIZQT__.TTF", 12, "" end }
+end
+
+UIParent = CreateFrame("Frame", "UIParent")
+UIParent:SetSize(1920, 1080)
+WorldFrame = CreateFrame("Frame", "WorldFrame")
+Minimap = CreateFrame("Frame", "Minimap", UIParent)
+Minimap:SetSize(140, 140)
+GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent, "GameTooltipTemplate")
+UIErrorsFrame = CreateFrame("Frame", "UIErrorsFrame", UIParent)
+UIErrorsFrame.messages = {}
+function UIErrorsFrame:AddMessage(text) self.messages[#self.messages + 1] = text end
+UISpecialFrames = {}
+SlashCmdList = {}
+StaticPopupDialogs = {}
+function StaticPopup_Show(which, ...) stub.popup = { which, ... } end
+BackdropTemplateMixin = {}
+SOUNDKIT = { IG_MAINMENU_OPTION_CHECKBOX_ON = 856, IG_MAINMENU_OPTION_CHECKBOX_OFF = 857, IG_CHARACTER_INFO_TAB = 841 }
+function PlaySound(id) num(id, "PlaySound") stub.sounds = stub.sounds + 1 end
+CLOSE, CANCEL, ABANDON_QUEST_ABBREV = "Close", "Cancel", "Abandon"
+RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92, colorStr = "ff3fc7eb" } }
+LOCALIZED_CLASS_NAMES_MALE = { MAGE = "Mage", PRIEST = "Priest", WARLOCK = "Warlock", WARRIOR = "Warrior", PALADIN = "Paladin",
+    HUNTER = "Hunter", SHAMAN = "Shaman", ROGUE = "Rogue", DRUID = "Druid" }
+
+---------------------------------------------------------------------------------------------
+-- API functions
+---------------------------------------------------------------------------------------------
+
+strmatch, strfind, strsub, strlower, strupper, format, gsub = string.match, string.find, string.sub, string.lower, string.upper, string.format, string.gsub
+tinsert, tremove, tconcat = table.insert, table.remove, table.concat
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function securecallfunction(fn, ...) return fn(...) end
+function geterrorhandler() return function(err) stub.errors[#stub.errors + 1] = tostring(err) end end
+function hooksecurefunc(a, b, c)
+    local tbl, name, fn = a, b, c
+    if type(a) == "string" then tbl, name, fn = _G, a, b end
+    local old = tbl[name]
+    if type(old) ~= "function" then error("hooksecurefunc: " .. tostring(name) .. " is not a function", 2) end
+    if type(fn) ~= "function" then error("hooksecurefunc: hook is not a function", 2) end
+    tbl[name] = function(...)
+        local r = { old(...) }
+        fn(...)
+        return unpack(r)
+    end
+end
+function GetTime() return stub.now end
+function time() return stub.clock end
+function GetMoney() return stub.money end
+function GetCursorPosition() return stub.cursorX or 500, stub.cursorY or 400 end
+function InCombatLockdown() return stub.combat or false end
+function IsAltKeyDown() return stub.keys.ALT or false end
+function IsControlKeyDown() return stub.keys.CTRL or false end
+function IsShiftKeyDown() return stub.keys.SHIFT or false end
+function UnitClass() return LOCALIZED_CLASS_NAMES_MALE[stub.class], stub.class end
+function UnitRace() return "Orc", "Orc", 2 end
+function UnitLevel() return stub.level end
+function UnitXP() return 0 end
+function UnitXPMax() return 1000 end
+function IsInGroup() return false end
+function GetRealZoneText() return stub.zone or "Westfall" end
+function GetMinimapShape() return "ROUND" end
+function ReloadUI() stub.reloads = stub.reloads + 1 end
+function GetCVar(name) return stub.cvars[name] end
+function SetCVar(name, value) stub.cvars[name] = tostring(value) end
+C_CVar = { GetCVar = GetCVar, SetCVar = SetCVar }
+
+C_AddOns = {}
+function C_AddOns.IsAddOnLoaded(name) local on = stub.loaded[name] and true or false return on, on end
+function C_AddOns.GetAddOnMetadata(name, field) return stub.meta[name] and stub.meta[name][field] or nil end
+function C_AddOns.GetAddOnInfo(name)
+    if stub.loaded[name] or stub.installed[name] then return name, name, "", true, nil end
+    return name, nil, nil, false, "MISSING"
+end
+
+C_Timer = {}
+function C_Timer.After(delay, fn)
+    num(delay, "C_Timer.After delay")
+    if type(fn) ~= "function" then error("C_Timer.After: function expected", 2) end
+    stub.timers[#stub.timers + 1] = { at = stub.now + delay, fn = fn }
+end
+function C_Timer.NewTicker(period, fn)
+    num(period, "C_Timer.NewTicker period")
+    local ticker = { at = stub.now + period, fn = fn, period = period }
+    function ticker:Cancel() self.cancelled = true end
+    stub.timers[#stub.timers + 1] = ticker
+    return ticker
+end
+
+-- Lets the clock run: timers due in that time fire, in order.
+function stub.Advance(seconds)
+    local target = stub.now + seconds
+    while true do
+        local best
+        for i, t in ipairs(stub.timers) do
+            if not t.cancelled and t.at <= target and (not best or t.at < stub.timers[best].at) then best = i end
+        end
+        if not best then break end
+        local t = stub.timers[best]
+        stub.clock = stub.clock + (t.at - stub.now)
+        stub.now = t.at
+        if t.period then t.at = t.at + t.period else table.remove(stub.timers, best) end
+        t.fn(t)
+    end
+    stub.clock = stub.clock + (target - stub.now)
+    stub.now = target
+end
+
+function stub.Fire(event, ...)
+    -- frames made during the event do not get it, as in the game
+    local list = {}
+    for i, f in ipairs(stub.frames) do list[i] = f end
+    for _, f in ipairs(list) do
+        if f._events[event] and f._scripts.OnEvent then f._scripts.OnEvent(f, event, ...) end
+    end
+end
+
+-- OnUpdate of every visible frame, once.
+function stub.Update(elapsed)
+    local list = {}
+    for i, f in ipairs(stub.frames) do list[i] = f end
+    for _, f in ipairs(list) do
+        if f._scripts.OnUpdate and f:IsVisible() then f._scripts.OnUpdate(f, elapsed) end
+    end
+end
+
+-- Quest log: empty unless a test fills stub.quests = { { questID =, title =, isComplete = } }
+stub.quests, stub.watched = {}, {}
+C_QuestLog = {}
+function C_QuestLog.GetNumQuestLogEntries() return #stub.quests end
+function C_QuestLog.GetInfo(i) return stub.quests[i] end
+function C_QuestLog.AddQuestWatch(id) stub.watched[id] = true end
+function C_QuestLog.RemoveQuestWatch(id) stub.watched[id] = nil end
+function C_QuestLog.GetQuestWatchType(id) return stub.watched[id] and 1 or nil end
+function C_QuestLog.IsQuestFlaggedCompleted() return false end
+function C_QuestLog.GetLogIndexForQuestID(id)
+    for i, q in ipairs(stub.quests) do if q.questID == id then return i end end
+end
+function C_QuestLog.IsComplete(id)
+    for _, q in ipairs(stub.quests) do if q.questID == id then return q.isComplete or false end end
+    return false
+end
+function C_QuestLog.GetTitleForQuestID(id)
+    for _, q in ipairs(stub.quests) do if q.questID == id then return q.title end end
+end
+function C_QuestLog.GetQuestsOnMap(map) return stub.questsOnMap and stub.questsOnMap[map] or {} end
+C_Map = {}
+function C_Map.GetBestMapForUnit() return stub.map or 1436 end
+
+-- Group Finder: stub.listings[resultID] = { numMembers =, hasSelf =, isDelisted =, members = { { classFilename, level, name, assignedRole, lfgRoles } } }
+stub.listings = {}
+C_LFGList = {}
+function C_LFGList.GetSearchResultInfo(id)
+    local l = stub.listings[id]
+    return l and { numMembers = l.numMembers or #l.members, hasSelf = l.hasSelf, isDelisted = l.isDelisted } or nil
+end
+function C_LFGList.GetSearchResultPlayerInfo(id, i)
+    local l = stub.listings[id]
+    return l and l.members[i] or nil
+end
+
+---------------------------------------------------------------------------------------------
+-- Loading addon files, and noticing globals that do not exist
+---------------------------------------------------------------------------------------------
+
+stub.ns = {}
+
+function stub.LoadFile(label, source)
+    local chunk, problem = loadstring(source, "@" .. label)
+    if not chunk then error(problem, 0) end
+    chunk("AllExtensions", stub.ns)
+end
+
+-- From here on, reading a global that is not defined is written down (not an error: addons
+-- test for optional API that way). The runner prints the list, to be read once by a person.
+setmetatable(_G, { __index = function(_, key)
+    stub.undefined[key] = true
+    return nil
+end })

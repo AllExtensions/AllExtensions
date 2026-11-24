@@ -1,0 +1,9 @@
+# API keys live here; never commit it.
+settings.local.json
+
+# Build output: tools\Build.ps1 and tests\render.py recreate it.
+dist/
+
+# The standalone addons this grew out of: kept on disk, not in the repo.
+legacy/
+

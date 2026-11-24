@@ -1,0 +1,31 @@
+## Interface: 16001
+## Title: AllExtensions
+## Notes: Extensions for RestedXP Guides and Almanac, plus quality-of-life helpers, in one window.
+## Author: Oldkisik
+## Version: 1.0.0
+## IconTexture: Interface\AddOns\AllExtensions\Assets\logo
+## AddonCompartmentFunc: AllExtensions_OnCompartmentClick
+## OptionalDeps: RXPGuides, Questie, ShortestPathForever, TomTom, Almanac
+## SavedVariables: AllExtensionsDB
+## SavedVariablesPerCharacter: AllExtensionsCharDB
+## X-License: MIT
+
+Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+
+Core\Core.lua
+Core\Registry.lua
+
+UI\Theme.lua
+UI\Widgets.lua
+UI\Pages.lua
+UI\MainFrame.lua
+UI\Minimap.lua
+
+Modules\RestedXP\QuestFocus.lua
+Modules\RestedXP\GuideAhead.lua
+Modules\RestedXP\MapFilter.lua
+Modules\Almanac\Route.lua
+Modules\QoL\GroupFinderLoot.lua
+Modules\QoL\NoGamePad.lua

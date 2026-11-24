@@ -1,0 +1,68 @@
+# Writing rules
+
+Written 2026-11-22. They hold for every text a player or a visitor reads: the strings in the
+game, the TOC notes, the CurseForge description, the changelog and the README.
+
+- One word per thing, in the game and in every document. The glossary and the terms table
+  below say which word.
+- US spelling: center, leveling, license, modeled, recognize, color. Words of the game stay as
+  the enUS client writes them: armor, quest log, turn in.
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **Module** | What every tab is: a set of features with its own tab in the window and its own master switch. RestedXP, Almanac and Quality of Life are modules. The gear tab, Settings, is not a module. |
+| **Integration** | Another addon a module works with: Questie, Shortest Path Forever, TomTom and the like. A module's card lists them under INTEGRATIONS. The addon a module extends (RestedXP Guides, Almanac) is that module's own addon, not an integration. |
+| **Tab** | Only the control at the top of the window. What runs, is turned on or off, needs an addon or is hidden is the module. |
+| **Current steps** | The guide's current step and the side steps that run with it. |
+| **Step quests** | The quests the current steps need. The other tracking mode is "all quests". |
+| **Guide panels** | The lists under the RestedXP guide window: Missing quests, Quests not needed. |
+| **Row** | One entry of a panel, or one option in the window. A "line" is a line of text. |
+| **Mark** | The RXP sign on a quest that a later step needs. |
+| **Loaded, Not loaded, Not installed** | Loaded: the addon runs in this session. Not loaded: it is installed but does not run. Not installed: the game does not find it. |
+
+## Terms
+
+| Use | Not |
+| --- | --- |
+| module | tab or "feature tab" for what runs |
+| integration | "works with" as a name for the group |
+| RestedXP Guides (the addon), RestedXP (the module), RXP (the marks) | RestedXP for the addon |
+| route, route to | travel to |
+| pick up, finish, turn in, abandon | take, start, hand in, take back |
+| quest log, quest tracker | log |
+| current steps, step quests, all quests | active steps, "the quests of the steps you are on" |
+| Missing quests, Quests not needed | unneeded quests |
+| mark | badge or logo for the RXP sign |
+| lower-level quests | low quests |
+| turn on, turn off (in sentences) | switch on. "Enable" is for the game's AddOns list and for the label of a module's master switch, `Enable module`. |
+| Loaded, Not loaded, Not installed | found, not enabled |
+| needs, needs level 20 | requires, "needs 20" |
+| lose, loses (what a skip or an abandon costs) | affected |
+| you, your | I, my |
+| ...and N more | and N more |
+| Skip ahead (the feature and its window), Skip ahead to your level (the choice in it) | re-sync, "to my level". The command stays `resync`. |
+
+## How each kind of text is built
+
+| Text | Rule | Example |
+| --- | --- | --- |
+| Label | Sentence case, no period. A switch label reads right with the switch on and off. A row indented under a parent switch names the thing it shows. | `Enable module`, `Missing quests` |
+| Line under a label | One sentence that says what happens. It is one line and gets cut off: about 90 characters for a plain switch, 85 when indented, 75 beside a button, 60 beside a dropdown. | `Centers the window at normal size.` |
+| Tooltip | The details and the exceptions the player needs to act. Two to four short sentences. | `Leave it off if you play with a gamepad.` |
+| Card of a module | The description stays general. A bullet is one line of at most 38 characters. Nothing lists the modules by hand: they come from the registry. | `Filter for lower-level quest icons` |
+| Command summary | Starts with a capital verb, no period, one line of about 40 characters. | `Open a module` |
+| Mouse hint | The input, a colon, a lowercase action, no period. | `Right-click: open quest details` |
+| Status | A short fragment in sentence case, no period. | `Not loaded` |
+| Error | What failed, or what blocks the action. Ends with a period. | `Can't abandon quests in combat.` |
+| Panel row | The quest and its state first, then the next action and the place. A row is about 40 characters wide: shorter is better here than anywhere else. | `Pick up: ` and the place |
+| Confirmation | Asks about the action and what it affects. A hint says "asks first" only where the action really asks. | `Abandon %s the guide no longer needs?` |
+
+## Voice
+
+- Plain, dry, short. Say what the thing does and name the concrete thing.
+- Speak to the player as "you". Contractions are fine in the game ("doesn't", "can't").
+- No marketing words, no exclamation marks, no emoji.
+- A doubt word (may, can, found) only where the player can act on the doubt.
+- A text never promises what the code does not do. When the two disagree, the code is right.
