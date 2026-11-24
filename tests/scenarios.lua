@@ -806,9 +806,9 @@ function Scenarios.rxp_missing_same_step()
     noErrors("missing quests, same step")
 end
 
--- Missing quests: a quest the current steps pick up but your level doesn't allow yet.
+-- Unavailable quests: a quest the current steps pick up but your level doesn't allow yet.
 -- 35-37 guide at level 36: Nothing But the Truth needs level 37. The quest ID is made up.
-function Scenarios.rxp_missing_level()
+function Scenarios.rxp_unavailable_level()
     fakeRXP()
     RXP.questieDB = {
         QueryQuestSingle = function(id, field)
@@ -820,27 +820,74 @@ function Scenarios.rxp_missing_level()
     RXP.RXPFrame.activeSteps = { { elements = { { tag = "accept", questId = 9100 } } } }
     RXP.currentGuide.steps = RXP.RXPFrame.activeSteps
     S.level = 36
-    start({ RXPGuides = "v4.11.40" })
+    local AE = start({ RXPGuides = "v4.11.40" })
     S.Advance(30)
-    local panel = _G.AllExtensionsRXPMissing
-    check(panel and panel:IsShown(), "missing quests shown for a quest your level doesn't allow")
-    eq(panel and panel.tab.text:GetText(), "Missing quest", "one row")
+    local missing, panel = _G.AllExtensionsRXPMissing, _G.AllExtensionsRXPUnavailable
+    check(not (missing and missing:IsShown()), "not in Missing quests")
+    check(panel and panel:IsShown(), "Unavailable quests shown for a quest your level doesn't allow")
+    eq(panel and panel.tab.text:GetText(), "Unavailable quest", "one row")
     local text = panel and panel.rows[1].text:GetText() or ""
     has(text, "Nothing But the Truth", "the row names the quest")
     has(text, "needs level 37", "and the level it needs")
 
     -- The demo shows the same row (the guide has no 3-quest chain for its other row).
     SlashCmdList.ALLEXTENSIONS("rxp demo on")
-    eq(panel.tab.text:GetText(), "Missing quest - demo", "/ae rxp demo shows the level row")
+    eq(panel.tab.text:GetText(), "Unavailable quest - demo", "/ae rxp demo shows the level row")
     has(panel.rows[1].text:GetText() or "", "needs level 37", "with the level it needs")
+    check(not missing:IsShown(), "and nothing in Missing quests")
     SlashCmdList.ALLEXTENSIONS("rxp demo off")
-    eq(panel.tab.text:GetText(), "Missing quest", "demo off: the real row again")
+    eq(panel.tab.text:GetText(), "Unavailable quest", "demo off: the real row again")
+
+    -- Its own switch: off hides the panel and doesn't move the row to Missing quests.
+    AE:Open("rxp")
+    local row = rowByLabel(window().pages.rxp, "Unavailable quests")
+    check(row ~= nil, "the option row is there")
+    if row then
+        row.spec.set(false)
+        check(not panel:IsShown(), "switch off: panel hidden")
+        check(not missing:IsShown(), "and the quest is not in Missing quests")
+        row.spec.set(true)
+        check(panel:IsShown(), "switch on: panel back")
+    end
 
     S.level = 37
     S.Fire("PLAYER_LEVEL_UP", 37)
     S.Advance(5)
     check(not panel:IsShown(), "the row goes away once you reach the level")
-    noErrors("missing quests, level")
+    noErrors("unavailable quests, level")
+end
+
+-- The demo's level row in a guide at your level: it comes from the next guide (RXP's #next).
+function Scenarios.rxp_demo_level_next_guide()
+    fakeRXP()
+    local need = { [9100] = 30, [9200] = 38 }
+    RXP.questieDB = {
+        QueryQuestSingle = function(id, field)
+            if field == "requiredLevel" then return need[id] end
+            if field == "name" and id == 9200 then return "Quest of the Next Guide" end
+        end,
+    }
+    RXP.RXPFrame.activeSteps = { { elements = { { tag = "accept", questId = 9100 } } } }
+    RXP.currentGuide.steps = RXP.RXPFrame.activeSteps
+    RXP.currentGuide.next = "22-24 Next Zone"
+    RXP.FetchGuide = function(_, _, name)
+        if name == "22-24 Next Zone" then
+            return { name = name, steps = { { elements = { { tag = "accept", questId = 9200 } } } } }
+        end
+    end
+    S.level = 36
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(30)
+    local panel = _G.AllExtensionsRXPUnavailable
+    check(not (panel and panel:IsShown()), "nothing unavailable: the step's quest needs level 30")
+
+    SlashCmdList.ALLEXTENSIONS("rxp demo on")
+    eq(panel and panel.tab.text:GetText(), "Unavailable quest - demo", "the demo shows a level row")
+    local text = panel and panel.rows[1].text:GetText() or ""
+    has(text, "Quest of the Next Guide", "from the next guide")
+    has(text, "needs level 38", "with the level it needs")
+    SlashCmdList.ALLEXTENSIONS("rxp demo off")
+    noErrors("demo level row from the next guide")
 end
 
 -- Missing quests: an auction house step (#ah) buys an item for a quest you pick up later.

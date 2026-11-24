@@ -17,7 +17,8 @@ game, the TOC notes, the CurseForge description, the changelog and the README.
 | **Tab** | Only the control at the top of the window. What runs, is turned on or off, needs an addon or is hidden is the module. |
 | **Current steps** | The guide's current step and the side steps that run with it. |
 | **Step quests** | The quests the current steps need. The other tracking mode is "all quests". |
-| **Guide panels** | The lists under the RestedXP guide window: Missing quests, Quests not needed. |
+| **Guide panels** | The lists under the RestedXP guide window: Missing quests, Unavailable quests, Quests not needed. |
+| **Unavailable quests** | Step quests whose next quest to pick up needs a higher level than yours. Quests blocked for another reason stay in Missing quests. |
 | **Row** | One entry of a panel, or one option in the window. A "line" is a line of text. |
 | **Mark** | The RXP sign on a quest that a later step needs. |
 | **Loaded, Not loaded, Not installed** | Loaded: the addon runs in this session. Not loaded: it is installed but does not run. Not installed: the game does not find it. |
@@ -33,7 +34,7 @@ game, the TOC notes, the CurseForge description, the changelog and the README.
 | pick up, finish, turn in, abandon | take, start, hand in, take back |
 | quest log, quest tracker | log |
 | current steps, step quests, all quests | active steps, "the quests of the steps you are on" |
-| Missing quests, Quests not needed | unneeded quests |
+| Missing quests, Unavailable quests, Quests not needed | unneeded quests, "quests too high", "locked quests" for level |
 | mark | badge or logo for the RXP sign |
 | lower-level quests | low quests |
 | turn on, turn off (in sentences) | switch on. "Enable" is for the game's AddOns list and for the label of a module's master switch, `Enable module`. |
