@@ -806,6 +806,67 @@ function Scenarios.rxp_missing_same_step()
     noErrors("missing quests, same step")
 end
 
+-- Missing quests: a quest the current steps pick up but your level doesn't allow yet.
+-- 35-37 guide at level 36: Nothing But the Truth needs level 37. The quest ID is made up.
+function Scenarios.rxp_missing_level()
+    fakeRXP()
+    RXP.questieDB = {
+        QueryQuestSingle = function(id, field)
+            if id ~= 9100 then return nil end
+            if field == "requiredLevel" then return 37 end
+            if field == "name" then return "Nothing But the Truth" end
+        end,
+    }
+    RXP.RXPFrame.activeSteps = { { elements = { { tag = "accept", questId = 9100 } } } }
+    RXP.currentGuide.steps = RXP.RXPFrame.activeSteps
+    S.level = 36
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(30)
+    local panel = _G.AllExtensionsRXPMissing
+    check(panel and panel:IsShown(), "missing quests shown for a quest your level doesn't allow")
+    eq(panel and panel.tab.text:GetText(), "Missing quest", "one row")
+    local text = panel and panel.rows[1].text:GetText() or ""
+    has(text, "Nothing But the Truth", "the row names the quest")
+    has(text, "needs level 37", "and the level it needs")
+
+    -- The demo shows the same row (the guide has no 3-quest chain for its other row).
+    SlashCmdList.ALLEXTENSIONS("rxp demo on")
+    eq(panel.tab.text:GetText(), "Missing quest - demo", "/ae rxp demo shows the level row")
+    has(panel.rows[1].text:GetText() or "", "needs level 37", "with the level it needs")
+    SlashCmdList.ALLEXTENSIONS("rxp demo off")
+    eq(panel.tab.text:GetText(), "Missing quest", "demo off: the real row again")
+
+    S.level = 37
+    S.Fire("PLAYER_LEVEL_UP", 37)
+    S.Advance(5)
+    check(not panel:IsShown(), "the row goes away once you reach the level")
+    noErrors("missing quests, level")
+end
+
+-- Missing quests: an auction house step (#ah) buys an item for a quest you pick up later.
+-- 37-38 Swamp of Sorrows: buy a Moonsteel Broadsword (3853) for Jarl Needs a Blade (1203),
+-- which the next guide picks up and turns in.
+function Scenarios.rxp_missing_auction_house()
+    fakeRXP()
+    local step = { ah = "", elements = {
+        { tag = "collect", id = 3853, questId = 1203, objFlags = 1 },
+    } }
+    RXP.RXPFrame.activeSteps = { step }
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(30)
+    local panel = _G.AllExtensionsRXPMissing
+    check(not (panel and panel:IsShown()), "no missing quest for an item bought at the auction house"
+        .. (panel and panel:IsShown() and (" (" .. tostring(panel.tab.text:GetText()) .. ")") or ""))
+
+    -- Control: the same collect in a step without #ah still lists the quest.
+    step.ah = nil
+    S.Fire("QUEST_REMOVED", 1)
+    S.Advance(5)
+    panel = _G.AllExtensionsRXPMissing
+    check(panel and panel:IsShown(), "missing quest shown for the same collect outside an auction house step")
+    noErrors("missing quests, auction house")
+end
+
 -- Settings carried over from the standalone addon keep working; its leftovers are dropped.
 function Scenarios.rxp_migrated_settings()
     fakeRXP()
