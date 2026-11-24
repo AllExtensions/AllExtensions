@@ -59,9 +59,10 @@ end
 
 -- The game's own words for why an addon did not load ("Dependency missing").
 local function ReasonText(reason)
-    if type(reason) ~= "string" or reason == "" then return "The game did not load it." end
+    if type(reason) ~= "string" or reason == "" then return "The game could not load this addon." end
     local text = rawget(_G, "ADDON_" .. reason)
-    return type(text) == "string" and text or reason
+    if type(text) == "string" then return text end
+    return "The game could not load this addon (" .. reason .. ")."
 end
 
 local function Bump(unit)
@@ -96,13 +97,13 @@ local function ReadSource(index)
     -- What keeps this folder from running, whatever the player does in the window.
     local api = tonumber(AE.Meta(addon, "X-AllExtensions-API"))
     if not api then
-        source.problem = "Its TOC has no X-AllExtensions-API line."
+        source.problem = "The TOC needs a numeric X-AllExtensions-API value."
     elseif api > AE.API_VERSION then
         source.outdated = true
     elseif not AE.IsLoadOnDemand(addon) then
-        source.problem = "Its TOC needs the line LoadOnDemand: 1."
+        source.problem = "The TOC needs LoadOnDemand: 1."
     elseif source.kind == "integration" and not source.needs then
-        source.problem = "Its TOC has no X-AllExtensions-Addon line."
+        source.problem = "The integration's TOC needs X-AllExtensions-Addon."
     elseif reason and reason ~= "DEMAND_LOADED" and not reason:find("^DEP_") then
         source.problem = ReasonText(reason)
     end

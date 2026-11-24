@@ -297,7 +297,7 @@ local function StateOf(unit)
     if unit.state == "active" then return C.good, "Running" end
     if unit.state == "off" then return C.idle, "Off" end
     if unit.state == "conflict" then return C.warn, "Addon conflict" end
-    if unit.state == "error" then return C.bad, "Startup error" end
+    if unit.state == "error" then return C.bad, unit.module and "Integration load error" or "Module load error" end
     if unit.state == "outdated" then return C.warn, "Needs update" end
     if unit.state == "inactive" then return C.warn, "Not loaded" end
     return C.idle, "Not installed"
@@ -318,18 +318,16 @@ local function NoticeOf(module)
     if module.state == "off" then
         return "This module is off", "Turn on the module with the switch on the left."
     elseif module.state == "missing" then
-        return title .. " is not installed", "This module adds features to " .. title .. ". Install and enable it, then restart the game."
+        return title .. " is not installed", "Install " .. title .. ", then restart the game. Check that it is enabled in the AddOns list."
     elseif module.state == "inactive" then
         return title .. " is not loaded", "Check that " .. title .. " is enabled for this character in the AddOns list, then reload."
     elseif module.state == "conflict" then
-        return module.conflict .. " is loaded",
-            "This module is off to avoid running the same feature twice. Disable the "
-            .. module.conflict .. " addon, then reload."
+        return "Addon conflict", "Disable " .. module.conflict .. " in the AddOns list, then reload."
     elseif module.state == "outdated" then
         return "This module needs a newer AllExtensions", "Update AllExtensions, then restart the game."
     elseif module.state == "error" then
-        return "Module startup error",
-            "Look for an update of this module. To turn off the module, use the switch on the left.\n\n"
+        return "Module load error",
+            "Check for a module update. Use the switch on the left to turn the module off.\n\n"
             .. T.Hex(C.textDim) .. (module.error or "") .. "|r"
     end
 end
@@ -342,11 +340,11 @@ local function IntegrationNotice(unit)
     elseif unit.state == "inactive" then
         return title .. " is not loaded."
     elseif unit.state == "conflict" then
-        return "Off while the " .. unit.conflict .. " addon is loaded."
+        return "Blocked by " .. unit.conflict .. "."
     elseif unit.state == "outdated" then
         return "This integration needs a newer AllExtensions."
     elseif unit.state == "error" then
-        return "Startup error. Look for an update of this integration.\n" .. (unit.error or "")
+        return "Check for an integration update.\n" .. (unit.error or "")
     end
 end
 
@@ -356,8 +354,8 @@ end
 
 -- The line under a feature's label: what it does, or why it cannot run.
 local function FeatureLine(feat)
-    if feat.error then return "Startup error. Look for an update." end
-    if feat.blocked then return "Off while the " .. feat.blocked .. " addon is loaded." end
+    if feat.error then return "The feature failed to start." end
+    if feat.blocked then return "Blocked by " .. feat.blocked .. "." end
     for _, need in ipairs(feat.needs) do
         if not need.running and need.unit ~= feat.unit and need.label then
             return ("Needs \"%s\" in %s."):format(need.label, need.unit.label)

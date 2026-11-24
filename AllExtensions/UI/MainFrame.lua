@@ -322,7 +322,7 @@ local function Build()
     reloadButton:SetScript("OnClick", Reload)
     local reloadText = W.Text(reloadBar, "GameFontHighlightSmall", 11, C.warn)
     reloadText:SetPoint("RIGHT", reloadButton, "LEFT", -10, 0)
-    reloadText:SetText("Apply module changes with Reload now or /reload.")
+    reloadText:SetText("Reload to use the selected source.")
     reloadBar:Hide()
 
     frame:SetScript("OnShow", function() UI.Refresh() end)

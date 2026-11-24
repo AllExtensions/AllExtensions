@@ -302,7 +302,7 @@ function Scenarios.qol_feature_conflict()
     row:Refresh()
     check(not row.switch:IsEnabled(), "its switch is greyed out")
     row:GetScript("OnEnter")(row)
-    has(GameTooltip:Lines(), "Off while the NoGamePad addon is loaded.", "and says why")
+    has(GameTooltip:Lines(), "Blocked by NoGamePad.", "and says why")
     noErrors("feature conflict")
 end
 
