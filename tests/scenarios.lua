@@ -1823,6 +1823,7 @@ function Scenarios.rxp_unavailable_level()
     has(text, "Nothing But the Truth", "the row names the quest")
     has(text, "needs level 37", "and the level it needs")
 
+    --@do-not-package@
     -- The demo shows the same row (the guide has no 3-quest chain for its other row).
     SlashCmdList.ALLEXTENSIONS("rxp demo on")
     eq(panel.tab.text:GetText(), "Unavailable quest - demo", "/ae rxp demo shows the level row")
@@ -1830,6 +1831,7 @@ function Scenarios.rxp_unavailable_level()
     check(not missing:IsShown(), "and nothing in Missing quests")
     SlashCmdList.ALLEXTENSIONS("rxp demo off")
     eq(panel.tab.text:GetText(), "Unavailable quest", "demo off: the real row again")
+    --@end-do-not-package@
 
     -- Its own switch: off hides the panel and doesn't move the row to Missing quests.
     AE:Open("rxp")
@@ -1845,7 +1847,9 @@ function Scenarios.rxp_unavailable_level()
     rowByLabel(page, "Show guide panels").switch:Click()
     check(not panel:IsShown(), "guide panels off: panel hidden")
     check(not row.switch:IsEnabled(), "and the switch under it is greyed out")
+    --@do-not-package@
     eq(AE:Command("rxp demo on"), false, "the demo is no command while the panels are off")
+    --@end-do-not-package@
     S.Fire("PLAYER_LEVEL_UP", 36)
     S.Advance(5)
     check(not panel:IsShown(), "and nothing brings it back")
@@ -1859,6 +1863,7 @@ function Scenarios.rxp_unavailable_level()
     noErrors("unavailable quests, level")
 end
 
+--@do-not-package@
 -- The demo's level row in a guide at your level: it comes from the next guide (RXP's #next).
 function Scenarios.rxp_demo_level_next_guide()
     fakeRXP()
@@ -1885,6 +1890,7 @@ function Scenarios.rxp_demo_level_next_guide()
     SlashCmdList.ALLEXTENSIONS("rxp demo off")
     noErrors("demo level row from the next guide")
 end
+--@end-do-not-package@
 
 -- Missing quests: an auction house step (#ah) buys an item for a quest you pick up later.
 -- 37-38 Swamp of Sorrows: buy a Moonsteel Broadsword (3853) for Jarl Needs a Blade (1203),

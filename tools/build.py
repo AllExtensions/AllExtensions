@@ -12,6 +12,10 @@ CHANGELOG.md go into the AllExtensions folder.
 An addon folder is a folder with a TOC of its own name, at the top of this repository or of a
 module repository (tools/addons.py). The folders under examples/ and tests/ are not packed.
 
+The lines of a Lua file between "--@do-not-package@" and "--@end-do-not-package@" are packed
+as empty lines (tools/addons.py). tools/install.py copies them as they are. The tests run on
+the packed form: tests/run_tests.py --packed.
+
 The tests run with .venv/bin/python when this repository has a .venv folder, and with the
 Python that runs this script when it has none. They need lupa.
 """
@@ -31,6 +35,12 @@ SKIP = re.compile(r"\.(bak|orig|tmp|psd|xcf)$|(^|/)(\.|Thumbs\.db$|desktop\.ini$
 def read(path):
     with open(path, encoding="utf-8-sig") as f:
         return f.read()
+
+
+def packed_lua(path):
+    """The bytes of a Lua file for the zip. Nothing but its do-not-package lines changes."""
+    with open(path, encoding="utf-8", newline="") as f:
+        return addons.packed_lua(f.read(), path).encode("utf-8")
 
 
 def files_in(folder):
@@ -84,7 +94,7 @@ def build(skip_tests=False):
         python = os.path.join(ROOT, ".venv", "bin", "python")
         if not os.path.isfile(python):
             python = sys.executable
-        if subprocess.run([python, os.path.join(ROOT, "tests", "run_tests.py")]).returncode != 0:
+        if subprocess.run([python, os.path.join(ROOT, "tests", "run_tests.py"), "--packed"]).returncode != 0:
             sys.exit("Tests failed; nothing was packed.")
 
     entries = []
@@ -100,9 +110,13 @@ def build(skip_tests=False):
     zip_path = os.path.join(dist, "AllExtensions-%s.zip" % version)
     if os.path.exists(zip_path):
         os.remove(zip_path)
+    packed = [(path, entry, packed_lua(path) if entry.lower().endswith(".lua") else None) for path, entry in entries]
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for path, entry in entries:
-            archive.write(path, entry)
+        for path, entry, lua in packed:
+            if lua is None:
+                archive.write(path, entry)
+            else:
+                archive.writestr(zipfile.ZipInfo.from_file(path, entry), lua, zipfile.ZIP_DEFLATED, 9)
 
     print("AllExtensions %s: %d addon folders, %d files, %d KB"
           % (version, len(found), len(entries), round(os.path.getsize(zip_path) / 1024)))

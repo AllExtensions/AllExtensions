@@ -165,6 +165,11 @@ a screenshot: game icons are placeholder squares and the font differs.
 tests run with `.venv/bin/python` when the repository has a `.venv` folder. Otherwise, they
 run with the Python that runs the build script.
 
+Lua lines between a `--@do-not-package@` line and a `--@end-do-not-package@` line are for
+development only: a demo, a test command. The zip has empty lines in their place, and the
+build runs the tests without them (`tests/run_tests.py --packed`). `tools/install.py` copies
+them as they are.
+
 **Install.** `python3 tools/install.py` copies every addon folder into the game's AddOns
 folder. The default is `/Applications/World of Warcraft/_forever_/Interface/AddOns`.
 Use `--addons <path>` for another AddOns folder. `--examples` also installs the example module

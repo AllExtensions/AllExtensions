@@ -4,6 +4,11 @@
     .venv/bin/pip install lupa
     .venv/bin/python tests/run_tests.py            all scenarios
     .venv/bin/python tests/run_tests.py almanac    scenarios whose name contains "almanac"
+    .venv/bin/python tests/run_tests.py --packed   the Lua files as tools/build.py packs them
+
+With --packed the Lua files and the scenarios are read without the lines between
+"--@do-not-package@" and "--@end-do-not-package@" (tools/addons.py). A scenario that tests
+such lines stands between the same tags.
 
 Each scenario gets a fresh Lua 5.1 (the game's Lua version) with tests/wowstub.lua standing in
 for the game. The stand-in knows every addon folder of this repository and of the module
@@ -20,6 +25,7 @@ the feature is turned off.
 It cannot check how the window looks or whether another addon's internals still match what a
 module expects. That needs the game.
 """
+import argparse
 import io
 import os
 import sys
@@ -29,7 +35,7 @@ from lupa import lua51
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = os.path.join(ROOT, "tests")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from addons import module_repos  # noqa: E402
+from addons import module_repos, packed_lua  # noqa: E402
 
 BESIDE = os.path.dirname(ROOT)
 MODULE_REPOS = module_repos(ROOT)
@@ -57,6 +63,11 @@ OPTIONAL_GLOBALS = {
 def read(path):
     with io.open(path, "r", encoding="utf-8") as f:
         return f.read()
+
+
+def read_lua(path, packed):
+    text = read(path)
+    return packed_lua(text, path) if packed else text
 
 
 def read_toc(folder, name):
@@ -94,7 +105,7 @@ def find_addons():
 ADDONS = find_addons()
 
 
-def prepare(lua):
+def prepare(lua, packed=False):
     """Tells the stand-in which folders exist and how to load one."""
     lua.execute(read(os.path.join(TESTS, "wowstub.lua")))
     stub = lua.globals().WowStub
@@ -110,15 +121,15 @@ def prepare(lua):
     def loader(name):
         folder, _, _, files = ADDONS[name]
         for rel in files:
-            stub.LoadFile(name, rel, read(os.path.join(folder, rel.replace("\\", os.sep))))
+            stub.LoadFile(name, rel, read_lua(os.path.join(folder, rel.replace("\\", os.sep)), packed))
 
     stub.loader = loader
     return stub
 
 
-def run(name, scenarios_source):
+def run(name, scenarios_source, packed=False):
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
-    stub = prepare(lua)
+    stub = prepare(lua, packed)
     lua.execute(scenarios_source)
     g = lua.globals()
     try:
@@ -131,10 +142,17 @@ def run(name, scenarios_source):
 
 
 def main():
-    only = sys.argv[1] if len(sys.argv) > 1 else ""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("only", nargs="?", default="", help="run only the scenarios whose name contains this")
+    parser.add_argument("--packed", action="store_true",
+                        help="read the Lua files and the scenarios without their do-not-package lines")
+    args = parser.parse_args()
+    only = args.only
     if not MODULE_REPOS:
         print("No module repository in %s (folders named AllExtensions_<module>): the scenarios of the modules will fail.\n" % BESIDE)
-    source = read(os.path.join(TESTS, "scenarios.lua"))
+    if args.packed:
+        print("Packed: the Lua files without their do-not-package lines.\n")
+    source = read_lua(os.path.join(TESTS, "scenarios.lua"), args.packed)
     probe = lua51.LuaRuntime()
     probe.execute("WowStub = {}")
     probe.execute(source)
@@ -143,7 +161,7 @@ def main():
     for name in names:
         if only and only not in name:
             continue
-        passed, failed, undefined, bypassed = run(name, source)
+        passed, failed, undefined, bypassed = run(name, source, args.packed)
         total_passed += passed
         total_failed += len(failed)
         all_undefined |= undefined

@@ -5,11 +5,16 @@ AllExtensions_RestedXP/AllExtensions_RestedXP.toc and so on. The core is at the 
 repository. Each module has a repository of its own, cloned next to this one in a folder named
 AllExtensions_<module>: the module's folder and the folders of its integrations are at its top.
 These folders are what gets installed and packed. AllExtensions itself comes first.
+
+A Lua file may hold lines that are installed but not packed: a demo, a test command. They
+stand between a "--@do-not-package@" line and a "--@end-do-not-package@" line, the tags the
+BigWigs packager uses for this.
 """
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NOT_PACKED, NOT_PACKED_END = "--@do-not-package@", "--@end-do-not-package@"
 
 
 def addon_folders(place):
@@ -47,3 +52,27 @@ def addons(root=ROOT):
             seen[name] = place
             found.append((name, os.path.join(place, name)))
     return found
+
+
+def packed_lua(text, where):
+    """The text of a Lua file as it is packed: the lines from a "--@do-not-package@" line to
+    its "--@end-do-not-package@" line are empty. They are not taken out, so a line number in
+    a player's error report is the line number in the source."""
+    lines, opened = text.split("\n"), 0
+    for at, line in enumerate(lines):
+        tag = line.strip()
+        if "do-not-package@" in line and tag not in (NOT_PACKED, NOT_PACKED_END):
+            sys.exit("%s:%d: a do-not-package tag needs a line of its own." % (where, at + 1))
+        if tag == NOT_PACKED and opened:
+            sys.exit("%s:%d: '%s' again, before line %d is closed." % (where, at + 1, NOT_PACKED, opened))
+        if tag == NOT_PACKED_END and not opened:
+            sys.exit("%s:%d: '%s' without '%s' before it." % (where, at + 1, NOT_PACKED_END, NOT_PACKED))
+        if tag == NOT_PACKED:
+            opened = at + 1
+        if opened:
+            lines[at] = "\r" if line.endswith("\r") else ""
+        if tag == NOT_PACKED_END:
+            opened = 0
+    if opened:
+        sys.exit("%s:%d: '%s' is never closed." % (where, opened, NOT_PACKED))
+    return "\n".join(lines)
