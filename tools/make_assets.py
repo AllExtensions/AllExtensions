@@ -1,6 +1,6 @@
 """Draws every texture AllExtensions ships, as uncompressed 32-bit TGA files.
 
-Run:  py -3 tools/make_assets.py
+Run:  python3 tools/make_assets.py
 Needs nothing but the standard library. All art is generated here, so the addon carries no
 artwork taken from anywhere else. Shapes are white with an alpha edge and get their color in
 Lua (SetVertexColor); only the logo and the header banner have their colors baked in.

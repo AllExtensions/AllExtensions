@@ -1,11 +1,11 @@
 """Draws a picture of the AllExtensions window without the game.
 
-    py -3 -m pip install lupa pillow
-    py -3 tests/render.py [output folder]      default: dist/preview
+    .venv/bin/pip install lupa pillow
+    .venv/bin/python tests/render.py [output folder]      default: dist/preview
 
 It loads the addon and its modules on the offline stand-in (tests/wowstub.lua, set up as in
 run_tests.py), fakes the addons the tabs are for, opens each tab and draws what was laid out: our own textures as they are, the game's
-icons as plain squares, text in a Windows font. Good for catching layout mistakes (overlaps,
+icons as plain squares, text in Georgia. Good for catching layout mistakes (overlaps,
 things running off an edge) before starting the game. It is not a screenshot: fonts and the
 game's own art differ.
 """
@@ -20,7 +20,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from run_tests import ROOT, TESTS, prepare, read
 
 ADDON = os.path.join(ROOT, "AllExtensions")
-FONT = r"C:\Windows\Fonts\georgia.ttf"
+FONT = "/System/Library/Fonts/Supplemental/Georgia.ttf"
 MARGIN = 20
 
 SETUP = r'''

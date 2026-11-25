@@ -1,12 +1,14 @@
 """Loads AllExtensions and its modules outside the game and walks through them.
 
-    py -3 -m pip install lupa
-    py -3 tests/run_tests.py            all scenarios
-    py -3 tests/run_tests.py almanac    scenarios whose name contains "almanac"
+    python3 -m venv .venv
+    .venv/bin/pip install lupa
+    .venv/bin/python tests/run_tests.py            all scenarios
+    .venv/bin/python tests/run_tests.py almanac    scenarios whose name contains "almanac"
 
 Each scenario gets a fresh Lua 5.1 (the game's Lua version) with tests/wowstub.lua standing in
 for the game. The stand-in knows every addon folder of this repository and of the module
-repositories under modules/ (git submodules). AllExtensions and its modules are "installed",
+repositories: the clones next to this repository, in folders named AllExtensions_<module>.
+AllExtensions and its modules are "installed",
 the folders under examples/ and tests/addons/ only when a scenario installs them. Folders are
 loaded from their own TOC, in TOC order, when the game would load them: AllExtensions at
 login, a module when AllExtensions asks for it. The
@@ -26,11 +28,15 @@ from lupa import lua51
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = os.path.join(ROOT, "tests")
-MODULES = os.path.join(ROOT, "modules")
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from addons import module_repos  # noqa: E402
+
+BESIDE = os.path.dirname(ROOT)
+MODULE_REPOS = module_repos(ROOT)
 # Where addon folders are, and whether they count as installed without a scenario saying so:
-# this repository, each module repository under modules/, the examples and the test modules.
+# this repository, each module repository next to it, the examples and the test modules.
 PLACES = ([(ROOT, True)]
-          + [(os.path.join(MODULES, repo), True) for repo in (sorted(os.listdir(MODULES)) if os.path.isdir(MODULES) else [])]
+          + [(repo, True) for repo in MODULE_REPOS]
           + [(os.path.join(ROOT, "examples"), False), (os.path.join(TESTS, "addons"), False)])
 
 # Globals the addons may read although the stand-in does not define them: optional API they
@@ -80,8 +86,8 @@ def find_addons():
                 meta, files = read_toc(folder, name)
                 found[name] = (folder, installed, meta, files)
                 here += 1
-        if not here and os.path.dirname(place) == MODULES:
-            sys.exit("%s has no addon folder. Run: git submodule update --init" % place)
+        if not here and place in MODULE_REPOS:
+            sys.exit("%s has no addon folder. Clone the module repository there again." % place)
     return found
 
 
@@ -126,6 +132,8 @@ def run(name, scenarios_source):
 
 def main():
     only = sys.argv[1] if len(sys.argv) > 1 else ""
+    if not MODULE_REPOS:
+        print("No module repository in %s (folders named AllExtensions_<module>): the scenarios of the modules will fail.\n" % BESIDE)
     source = read(os.path.join(TESTS, "scenarios.lua"))
     probe = lua51.LuaRuntime()
     probe.execute("WowStub = {}")
