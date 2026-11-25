@@ -28,6 +28,7 @@ Needs no other addon.
 
 - **Loot competition in the Group Finder.** A colored armor icon estimates loot competition from class, armor type, and main stat. Hover over the icon or listing to see who may compete and for what. The rating appears on other listings when member data is available.
 - **Keep gamepad input off.** Turns off gamepad input now and at startup. The option starts off. Turn it on if a virtual controller makes the game turn on gamepad input. Leave it off if you play with a gamepad.
+- **Quests ready to turn in.** In the Shortest Path Forever integration, click **Plan** or use `/ae qol turnins` to plan a route for quests ready to turn in. Questie provides turn-in locations. Quests turned in to the same NPC or object share a stop, and Shortest Path Forever starts the route.
 
 ## Settings
 

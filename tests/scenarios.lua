@@ -2088,3 +2088,248 @@ function Scenarios.example_module()
     eq(AE:Command("example note"), false, "and no command")
     noErrors("example module")
 end
+
+---------------------------------------------------------------------------------------------
+-- Quality of Life for Shortest Path Forever: the turn-in route
+---------------------------------------------------------------------------------------------
+
+-- Questie as the questdata job reads it, and Shortest Path Forever as the turn-in route reads
+-- it. npcs[id] = { name, spawns = { [areaID] = { { x, y } } } } (area ID = map ID here);
+-- finishers[questID] = the NPC IDs that take it back. Travel time: 100 s per map width, 1000 s
+-- more to change maps.
+local function fakeTurnInAddons(npcs, finishers)
+    local modules = {
+        QuestieDB = {
+            QueryQuestSingle = function(id, field)
+                if field == "finishedBy" and finishers[id] then return { finishers[id] } end
+            end,
+            QueryNPCSingle = function(id, field)
+                local npc = npcs[id]
+                if not npc then return nil end
+                if field == "friendlyToFaction" then return npc.side or "AH" end
+                return npc[field]
+            end,
+            QueryObjectSingle = function() return nil end,
+        },
+        ZoneDB = {
+            GetUiMapIdByAreaId = function(_, area) return area end,
+            GetParentZoneId = function() return nil end,
+        },
+    }
+    QuestieLoader = { ImportModule = function(_, name) return modules[name] end }
+    local spf = { routes = {}, estimates = 0, loading = 0 }
+    spf.API = {
+        Estimate = function(fm, fx, fy, tm, tx, ty)
+            if spf.loading > 0 then
+                spf.loading = spf.loading - 1
+                return nil, "loading"
+            end
+            spf.estimates = spf.estimates + 1
+            if tm == 9999 or fm == 9999 then return nil, "unreachable" end -- an island no route reaches
+            local d = math.sqrt((fx - tx) ^ 2 + (fy - ty) ^ 2) * 100
+            return d + (fm ~= tm and 1000 or 0)
+        end,
+        NavigateRoute = function(owner, stops)
+            spf.routes[#spf.routes + 1] = { owner = owner, stops = stops }
+            return true
+        end,
+    }
+    ShortestPathForever = { API = spf.API }
+    return spf
+end
+
+local function frames(n)
+    for _ = 1, n or 5 do S.Update(0.016) end
+end
+
+local function lastMessage() return UIErrorsFrame.messages[#UIErrorsFrame.messages] end
+
+function Scenarios.turn_in_route()
+    local spf = fakeTurnInAddons({
+        [1] = { name = "Gryan Stoutmantle", spawns = { [1436] = { { 10, 10 } } } },
+        [2] = { name = "Far Away", spawns = { [1436] = { { 90, 90 } } } },
+        [3] = { name = "Halfway", spawns = { [1436] = { { 50, 50 } } } },
+        -- two spawns: the near one is the stop
+        [4] = { name = "Wanderer", spawns = { [1436] = { { 95, 5 } }, [1437] = { { 20, 20 } } } },
+        [5] = { name = "Castaway", spawns = { [9999] = { { 50, 50 } } } },
+    }, { [101] = { 1 }, [102] = { 2 }, [103] = { 1, 3 }, [104] = { 3 }, [105] = { 2 }, [107] = { 4 }, [108] = { 3 }, [109] = { 5 } })
+    S.pos = { 0.01, 0.01 }
+    S.quests = {
+        { questID = 101, title = "Quest A", isComplete = true },
+        { questID = 102, title = "Quest B", isComplete = true },
+        { questID = 103, title = "Quest C", isComplete = true }, -- NPC 1 or 3: 3 takes more of them
+        { questID = 104, title = "Quest D", isComplete = true },
+        { questID = 105, title = "Quest E" },                    -- not finished
+        { questID = 106, title = "Quest F", isComplete = true }, -- no known turn-in
+        { questID = 107, title = "Quest G", isComplete = true },
+        { questID = 108, title = "Quest H", isComplete = true },
+        { questID = 109, title = "Quest I", isComplete = true }, -- no way to its NPC
+    }
+    local AE = start({ Questie = "10.0", ShortestPathForever = "1.43.14" })
+    eq(AE.modules.qol.state, "active", "Quality of Life runs")
+    local integration = AE.modules.qol.integrationById["shortest-path"]
+    eq(integration and integration.state, "active", "the integration runs with Shortest Path Forever")
+
+    AE:Open("qol")
+    local page = window().pages.qol
+    check(page.sections["shortest-path"] ~= nil, "it has its own section")
+    rowByLabel(page, "Quests ready to turn in").button:Click()
+    eq(#spf.routes, 0, "no route before the estimates are in")
+    frames()
+    eq(#spf.routes, 1, "one route handed to Shortest Path")
+    local route = spf.routes[1]
+    eq(route.owner, "AllExtensions turn-ins", "under its own owner")
+    eq(#route.stops, 4, "four stops: NPC 1, 3, the wanderer and 2")
+    local names = {}
+    for i, stop in ipairs(route.stops) do names[i] = stop.title end
+    -- Far Away before the Wanderer: 212 s against 219 s the other way round
+    eq(table.concat(names, ", "), "Gryan Stoutmantle, Halfway, Far Away, Wanderer", "the quickest order")
+    eq(table.concat(route.stops[2].handins, ","), "103,104,108", "Quest C goes to the NPC that takes the most")
+    eq(route.stops[2].tooltip, "Quest C\nQuest D\nQuest H", "the stop's tooltip lists its quests")
+    eq(route.stops[4].map, 1436, "the wanderer's spawn on your map, not the far one")
+    eq(route.stops[1].kind, "turnin", "turn-in stops")
+    eq(route.stops[1].npc, 1, "the NPC is named")
+    local messages = UIErrorsFrame.messages
+    has(messages[#messages - 1], "Turn-in route: 4 stops, ", "the route's size and time")
+    eq(lastMessage(), "The route leaves out 2 quests.", "the quests with no known turn-in or no way there are reported")
+
+    -- Shortest Path still loading: the planning waits and carries on
+    spf.loading = 2
+    eq(AE:Command("qol turnins"), true, "the module's command")
+    frames()
+    eq(lastMessage(), "Waiting for Shortest Path Forever's route data", "says what it waits for")
+    local count = #messages
+    S.Advance(1) frames()
+    eq(#spf.routes, 1, "still waiting")
+    S.Advance(1) frames()
+    eq(#spf.routes, 2, "planned once Shortest Path answers")
+    eq(messages[count + 1] and messages[count + 1]:sub(1, 13), "Turn-in route", "the wait is said only once")
+
+    -- nothing finished
+    S.quests = { { questID = 105, title = "Quest E" } }
+    AE:Command("qol turnins")
+    eq(lastMessage(), "No quests ready to turn in.", "says there is nothing to turn in")
+    exercise(page, "qol")
+
+    -- the integration off: the command says so, a planning under way stops
+    S.quests = { { questID = 101, title = "Quest A", isComplete = true } }
+    AE:Command("qol turnins")
+    page.sections["shortest-path"]:Click()
+    eq(integration.state, "off", "turned off with the switch on its heading")
+    frames()
+    eq(#spf.routes, 2, "the planning stopped with it")
+    AE:Command("qol turnins")
+    eq(lastMessage(), "Needs the Shortest Path Forever integration.", "the command says what is missing")
+    noErrors("turn-in route")
+end
+
+-- Two stops you can reach, but not from each other: the route ends before the leg with no
+-- way, and the quest after it is left out.
+function Scenarios.turn_in_route_cut()
+    local spf = fakeTurnInAddons({
+        [1] = { name = "Near", spawns = { [8001] = { { 10, 10 } } } },
+        [2] = { name = "Far", spawns = { [8002] = { { 10, 10 } } } },
+    }, { [101] = { 1 }, [102] = { 2 } })
+    local estimate = spf.API.Estimate
+    spf.API.Estimate = function(fm, fx, fy, tm, tx, ty)
+        if fm ~= 1436 and tm ~= 1436 and fm ~= tm then return nil, "unreachable" end
+        return estimate(fm, fx, fy, tm, tx, ty)
+    end
+    S.pos = { 0.5, 0.5 }
+    S.quests = {
+        { questID = 101, title = "Quest A", isComplete = true },
+        { questID = 102, title = "Quest B", isComplete = true },
+    }
+    start({ Questie = "10.0", ShortestPathForever = "1.43.14" })
+    core():Command("qol turnins")
+    frames()
+    local route = spf.routes[1]
+    eq(route and #route.stops, 1, "only the first stop is routed")
+    eq(lastMessage(), "The route leaves out 1 quest.", "the other is reported")
+    has(UIErrorsFrame.messages[#UIErrorsFrame.messages - 1], "Turn-in route: 1 stop, ", "the summary has a time")
+    noErrors("turn-in route cut")
+end
+
+-- Without Shortest Path Forever there is no integration, and the command says what is missing.
+function Scenarios.turn_in_route_needs_shortest_path()
+    S.quests = { { questID = 101, title = "Quest A", isComplete = true } }
+    S.pos = { 0.5, 0.5 }
+    local AE = start({ Questie = "10.0" })
+    local integration = AE.modules.qol.integrationById["shortest-path"]
+    check(integration and integration.state ~= "active", "the integration waits")
+    AE:Open("qol")
+    check(not hasRow(window().pages.qol, "Quests ready to turn in"), "no button without it")
+    AE:Command("qol turnins")
+    eq(lastMessage(), "Needs Shortest Path Forever.", "the command says what is missing")
+    noErrors("turn-in route without Shortest Path")
+end
+
+function Scenarios.turn_in_route_needs_questie()
+    S.quests = { { questID = 101, title = "Quest A", isComplete = true } }
+    S.pos = { 0.5, 0.5 }
+    ShortestPathForever = { API = { Estimate = function() return 1 end, NavigateRoute = function() return true end } }
+    local AE = start({ ShortestPathForever = "1.43.14" })
+    AE:Open("qol")
+    rowByLabel(window().pages.qol, "Quests ready to turn in").button:Click()
+    eq(lastMessage(), "Needs Questie.", "without quest data it says what is missing")
+    noErrors("turn-in route without Questie")
+end
+
+-- The ordering on its own: the exact search finds the true best order, the one for long
+-- routes returns every stop once and beats nearest-stop-first or ties it.
+function Scenarios.turn_in_order()
+    ShortestPathForever = { API = { Estimate = function() return 1 end, NavigateRoute = function() return true end } }
+    start({ ShortestPathForever = "1.43.14" })
+    local Order = S.private.AllExtensions_QoL_ShortestPath.TurnInOrder
+    local seed = 7
+    local function rand() seed = (seed * 1103515245 + 12345) % 2147483648 return seed % 1000 end
+    local function matrix(n)
+        local c = {}
+        for i = 0, n do
+            c[i] = {}
+            for j = 1, n do c[i][j] = i == j and 0 or rand() end
+        end
+        return c
+    end
+    local function cost(c, order)
+        local t, at = 0, 0
+        for _, k in ipairs(order) do t, at = t + c[at][k], k end
+        return t
+    end
+    local function brute(c, n)
+        local best, used = math.huge, {}
+        local function go(depth, at, sum)
+            if sum >= best then return end
+            if depth > n then best = sum return end
+            for k = 1, n do
+                if not used[k] then
+                    used[k] = true
+                    go(depth + 1, k, sum + c[at][k])
+                    used[k] = false
+                end
+            end
+        end
+        go(1, 0, 0)
+        return best
+    end
+    for n = 2, 7 do
+        local c = matrix(n)
+        eq(cost(c, Order(c, n)), brute(c, n), n .. " stops: the best order")
+    end
+    for _, n in ipairs({ 14, 20 }) do
+        local c = matrix(n)
+        local order, seen = Order(c, n), {}
+        for _, k in ipairs(order) do seen[k] = (seen[k] or 0) + 1 end
+        local each = #order == n
+        for k = 1, n do each = each and seen[k] == 1 end
+        check(each, n .. " stops: every stop once")
+        local near, used, at = {}, {}, 0
+        for _ = 1, n do
+            local pick
+            for k = 1, n do if not used[k] and (not pick or c[at][k] < c[at][pick]) then pick = k end end
+            used[pick], near[#near + 1], at = true, pick, pick
+        end
+        check(cost(c, order) <= cost(c, near), n .. " stops: no worse than nearest stop first")
+    end
+    noErrors("turn-in order")
+end

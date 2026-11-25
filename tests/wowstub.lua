@@ -865,6 +865,13 @@ end
 function C_QuestLog.GetQuestsOnMap(map) return stub.questsOnMap and stub.questsOnMap[map] or {} end
 C_Map = {}
 function C_Map.GetBestMapForUnit() return stub.map or 1436 end
+-- Your spot on that map: stub.pos = { x, y } (0-1), or nil for none
+function C_Map.GetPlayerMapPosition()
+    local p = stub.pos
+    if not p then return nil end
+    return { GetXY = function() return p[1], p[2] end }
+end
+function debugprofilestop() return stub.now * 1000 end
 function C_Map.GetMapInfo(map) return { mapID = map, name = stub.mapNames and stub.mapNames[map] or "Westfall" } end
 
 -- Group Finder: stub.listings[resultID] = { numMembers =, hasSelf =, isDelisted =, members = { { classFilename, level, name, assignedRole, lfgRoles } } }

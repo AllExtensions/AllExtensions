@@ -16,7 +16,7 @@ features turn on and off without a reload. AllExtensions stays quiet in chat.
 | --- | --- | --- |
 | **RestedXP** | RestedXP Guides | Track step quests, see Missing quests and Quests not needed, mark quests needed later and hide lower-level quest icons. |
 | **Almanac** | Almanac | Alt-click or Ctrl-click a quest to route to its pickup, turn-in or objective location when known. |
-| **Quality of Life** | No other addon | Each Group Finder listing shows how much the group competes with you for loot. Its tooltip names who competes and for what. You can also keep gamepad input off at startup. |
+| **Quality of Life** | No other addon | See loot competition in the Group Finder, keep gamepad input off at startup and plan turn-in routes with the Shortest Path Forever integration. |
 
 RestedXP has two integrations, each with its own section on the module's page:
 
@@ -30,6 +30,10 @@ Quest chains, levels and locations come from Questie. For routes, AllExtensions 
 Shortest Path Forever, then TomTom, then the game's map pin. The Almanac module uses the
 same routes. Almanac gives destinations by zone name. If AllExtensions cannot match a zone to
 a game map, the route needs Shortest Path Forever.
+
+Quality of Life has an integration for Shortest Path Forever with its own section and
+switch. Click **Plan** to route from where you stand to quests ready to turn in. Questie
+provides turn-in locations, and Shortest Path Forever starts the route.
 
 ## Settings
 
@@ -54,6 +58,7 @@ Use `/ae` for the commands below. `/allext` and `/allextensions` work too.
 | `/ae reset` | Centers the window at normal size. |
 | `/ae rxp focus` | Switches between step quests and all quests. Add `on`, `only` or `steps` for step quests, or `off` or `all` for all quests. |
 | `/ae rxp reset` | Runs Reset quest choices. This clears which quests you chose to track, untrack or keep. `forget` works in place of `reset`. |
+| `/ae qol turnins` | Plans a turn-in route while the Shortest Path Forever integration is running. `turnin` and `handins` work in place of `turnins`. |
 
 Case and punctuation don't matter. `/ae rxp focus`, `/ae rxpfocus` and `/ae RXP-Focus`
 all work. You can use full module names, as in `/ae quality of life`. `/ae options` and
@@ -106,7 +111,7 @@ AllExtensions\                    the core: finds and loads modules, keeps saved
 modules\                          the module repositories, as git submodules
   AllExtensions_RestedXP\         the RestedXP module and its integrations for Questie and Almanac
   AllExtensions_Almanac\          the Almanac module
-  AllExtensions_QoL\              the Quality of Life module
+  AllExtensions_QoL\              the Quality of Life module and its integration for Shortest Path Forever
   AllExtensions_ItemTree\         the ItemTree module
 examples\                         an example module and integration for authors
 tests\                            offline tests and a preview renderer; addons\ holds modules for the tests
