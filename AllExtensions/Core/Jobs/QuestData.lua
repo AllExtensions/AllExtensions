@@ -13,6 +13,7 @@
 --   quests.Starts(id)           where it is picked up: { { map =, x =, y = (0 to 1), npc =, name = }, ... }
 --   quests.Ends(id)             where it is turned in, the same way
 --   quests.StartItem(id)        the name of the item that starts it, or nil
+--   quests.Items(id)            the item IDs it asks for or uses (a list), or nil when unknown
 --   quests.IsDungeon(id)        a dungeon quest
 --   quests.XP(id)               its XP at your level, or nil
 --   quests.BaseXP(id)           its XP before level scaling, or nil
@@ -59,6 +60,7 @@ function D.ExclusiveTo(id) return Ask("ExclusiveTo", id) or NONE end
 function D.Starts(id) return Ask("Starts", id) or {} end
 function D.Ends(id) return Ask("Ends", id) or {} end
 function D.StartItem(id) return Ask("StartItem", id) end
+function D.Items(id) return Ask("Items", id) end
 function D.IsDungeon(id) return Ask("IsDungeon", id) and true or false end
 function D.XP(id) return Ask("XP", id) end
 function D.BaseXP(id) return Ask("BaseXP", id) end
@@ -189,6 +191,22 @@ Jobs.Provide("questdata", {
         local item = type(by) == "table" and type(by[3]) == "table" and by[3][1]
         if not item then return nil end
         return questieDB.QueryItemSingle(item, "name") or (GetItemInfo and GetItemInfo(item)) or nil
+    end,
+    -- The item objectives (objectives[3]: { itemId, text }) and the items the quest uses.
+    -- Nil when Questie doesn't know the quest: unknown, not "no items".
+    Items = function(id)
+        if not Quest(id, "name") then return nil end
+        local objectives = Quest(id, "objectives")
+        local used = Quest(id, "requiredSourceItems")
+        local wanted = type(objectives) == "table" and objectives[3]
+        local items = {}
+        for _, o in ipairs(type(wanted) == "table" and wanted or NONE) do
+            if type(o) == "table" and type(o[1]) == "number" then items[#items + 1] = o[1] end
+        end
+        for _, item in ipairs(type(used) == "table" and used or NONE) do
+            if type(item) == "number" then items[#items + 1] = item end
+        end
+        return items
     end,
     -- Tagged Dungeon (Questie fixes the tags the Classic client lacks) or set in a dungeon zone.
     IsDungeon = function(id)

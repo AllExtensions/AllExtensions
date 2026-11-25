@@ -1885,6 +1885,39 @@ function Scenarios.rxp_missing_auction_house()
     noErrors("missing quests, auction house")
 end
 
+-- Missing quests: a vendor step collects an item the quest doesn't ask for. 38-39 Alterac:
+-- buy a Great Axe (2531) from Geoffrey, ".collect 2531,1,503,1": Gol'dir (503) only ends the
+-- step once it is turned in, and the guide picks it up much later.
+function Scenarios.rxp_missing_vendor_collect()
+    fakeRXP()
+    fakeQuestie({
+        [503] = { name = "Gol'dir" },
+        [1203] = { name = "Jarl Needs a Blade", objectives = { nil, nil, { { 3853 } } } },
+    })
+    local step = { elements = { { tag = "collect", id = 2531, questId = 503, objFlags = 1 } } }
+    RXP.RXPFrame.activeSteps = { step }
+    start({ RXPGuides = "v4.11.40", Questie = "12.12.0" })
+    S.Advance(30)
+    local panel = _G.AllExtensionsRXPMissing
+    check(not (panel and panel:IsShown()), "no missing quest for an item the quest doesn't ask for"
+        .. (panel and panel:IsShown() and (" (" .. tostring(panel.tab.text:GetText()) .. ")") or ""))
+
+    -- Control: an item the quest asks for still needs the quest.
+    step.elements[1] = { tag = "collect", id = 3853, questId = 1203, objFlags = 1 }
+    S.Fire("QUEST_REMOVED", 1)
+    S.Advance(5)
+    panel = _G.AllExtensionsRXPMissing
+    check(panel and panel:IsShown(), "missing quest shown for a collect of the quest's own item")
+
+    -- Control: a quest Questie doesn't know still counts.
+    step.elements[1] = { tag = "collect", id = 2531, questId = 9999, objFlags = 1 }
+    S.Fire("QUEST_REMOVED", 1)
+    S.Advance(5)
+    panel = _G.AllExtensionsRXPMissing
+    check(panel and panel:IsShown(), "missing quest shown when the quest's items are unknown")
+    noErrors("missing quests, vendor collect")
+end
+
 -- A missing quest row routes through the shared job, and the panel offers to stop the route.
 function Scenarios.rxp_route_from_panel()
     fakeRXP()
