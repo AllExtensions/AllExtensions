@@ -1540,6 +1540,10 @@ function Scenarios.itemtree_profit()
 
     card:Hover()
     local lines = GameTooltip:Lines()
+    has(lines, "Sells for:", "the sale head")
+    has(lines, "  Auction house | 95c", "one item on the auction house, after the 5% cut")
+    has(lines, "  Vendor | 6c", "one item at a vendor")
+    check(lines:find("Sells for:", 1, true) < lines:find("Profit per craft:", 1, true), "the sale comes before the profit")
     has(lines, "Profit per craft:", "the per craft head")
     has(lines, "  Auction house | +75c", "95c a sale less 20c of materials")
     has(lines, "  Vendor | -14c", "6c a sale less 20c: a loss")
@@ -1560,6 +1564,8 @@ function Scenarios.itemtree_profit()
     card.rect.node.n = 2
     card:Hover()
     has(GameTooltip:Lines(), "  Vendor | -8c", "two sales of 6c less 20c")
+    has(GameTooltip:Lines(), "Sells for (each):", "the sale is for one of the two")
+    has(GameTooltip:Lines(), "  Vendor | 6c", "one item, not the craft's two")
     card.rect.node.n, card.rect.node.cost.copper, card.rect.node.cost.fee = nil, 400, nil
 
     -- the cut is a setting
@@ -1575,8 +1581,17 @@ function Scenarios.itemtree_profit()
     -- no auction price: the vendor alone
     prices.lowest[1] = nil
     card:Hover()
-    check(not GameTooltip:Lines():find("Auction house", 1, true), "no auction price: no auction row")
+    has(GameTooltip:Lines(), "  Auction house | No price", "no auction price: the sale says so")
+    check(not GameTooltip:Lines():find("Auction house | +", 1, true) and not GameTooltip:Lines():find("Auction house | -", 1, true),
+        "no auction price: no auction profit row")
     has(GameTooltip:Lines(), "  Vendor | -14c", "the vendor row stays")
+
+    -- no price at all: the sale says so, the profit is unknown
+    prices.vendor[1] = nil
+    card:Hover()
+    has(GameTooltip:Lines(), "  Vendor | No price", "no vendor price")
+    has(GameTooltip:Lines(), "Profit unknown: no price for", "no price either way: no profit")
+    prices.vendor[1] = 6
 
     -- a material without a price
     prices.lowest[1] = 100
@@ -1585,8 +1600,17 @@ function Scenarios.itemtree_profit()
     card:Hover()
     has(GameTooltip:Lines(), "Profit unknown: no price for Raw Fish", "says which material has no price")
     check(not GameTooltip:Lines():find("Profit per craft", 1, true), "and no profit")
+    has(GameTooltip:Lines(), "  Auction house | 95c", "the sale stays")
     card.rect.node.cost.priced = true
     card.rect.node.cost.parts[1].copper = 400
+
+    -- a card ItemTree has no crafts for: the sale alone
+    local cost = card.rect.node.cost
+    card.rect.node.cost = nil
+    card:Hover()
+    has(GameTooltip:Lines(), "  Vendor | 6c", "no cost: the sale is still shown")
+    check(not GameTooltip:Lines():find("Profit", 1, true), "no cost: no profit lines")
+    card.rect.node.cost = cost
 
     -- a frame that is not a card on the canvas, and a card without the section
     local other = CreateFrame("Button", nil, UIParent)
@@ -1606,6 +1630,7 @@ function Scenarios.itemtree_profit()
     page.enable:Click()
     card:Hover()
     check(not GameTooltip:Lines():find("Profit", 1, true), "module off: no profit lines")
+    check(not GameTooltip:Lines():find("Sells for", 1, true), "module off: no sale lines")
     page.enable:Click()
     card:Hover()
     has(GameTooltip:Lines(), "Profit per craft:", "module on again: the lines are back")
