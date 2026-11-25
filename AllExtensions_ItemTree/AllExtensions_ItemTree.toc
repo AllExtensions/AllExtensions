@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: AllExtensions: ItemTree
+## Notes: Profit on the recipe cards of ItemTree's Professions tab.
+## Author: Oldkisik
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## LoadOnDemand: 1
+## Dependencies: AllExtensions, ItemTree
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: itemtree
+## X-AllExtensions-Name: ItemTree
+## X-AllExtensions-Addon: ItemTree
+## X-AllExtensions-AddonTitle: ItemTree
+## X-License: MIT
+## X-Website: https://github.com/AllExtensions/AllExtensions
+
+Profit.lua

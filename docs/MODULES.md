@@ -5,7 +5,8 @@ what it may call, and what AllExtensions does in return. It describes API 1.
 
 A working example is in `examples\`: a module (`AllExtensions_Example`) and an integration for
 it (`AllExtensions_Example_RestedXP`). The modules of this repository
-(`AllExtensions_RestedXP`, `AllExtensions_Almanac`, `AllExtensions_QoL`) follow the same rules.
+(`AllExtensions_RestedXP`, `AllExtensions_Almanac`, `AllExtensions_QoL`, `AllExtensions_ItemTree`)
+follow the same rules.
 
 ## The parts
 

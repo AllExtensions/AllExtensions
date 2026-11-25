@@ -108,6 +108,7 @@ AllExtensions_RestedXP_Questie\   an integration: RestedXP for Questie
 AllExtensions_RestedXP_Almanac\   an integration: RestedXP for Almanac
 AllExtensions_Almanac\            a module
 AllExtensions_QoL\                a module
+AllExtensions_ItemTree\           a module
 examples\                         an example module and integration for authors
 tests\                            offline tests and a preview renderer; addons\ holds modules for the tests
 tools\                            asset generator, build, install and release scripts

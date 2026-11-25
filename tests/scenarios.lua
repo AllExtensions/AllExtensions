@@ -93,8 +93,10 @@ function Scenarios.fresh_install()
     eq(AE.modules.rxp.state, "missing", "RestedXP module without RestedXP")
     eq(AE.modules.almanac.state, "missing", "Almanac module without Almanac")
     eq(AE.modules.qol.state, "active", "Quality of Life module")
-    eq(#AE.order, 3, "three modules, no leftovers")
-    eq(AE.order[1].id .. " " .. AE.order[2].id .. " " .. AE.order[3].id, "rxp almanac qol", "tabs in the order players know")
+    eq(AE.modules.itemtree.state, "missing", "ItemTree module without ItemTree")
+    eq(#AE.order, 4, "four modules, no leftovers")
+    eq(AE.order[1].id .. " " .. AE.order[2].id .. " " .. AE.order[3].id .. " " .. AE.order[4].id,
+        "rxp almanac qol itemtree", "tabs in the order players know, then the others by name")
     eq(#AE.modules.rxp.features, 0, "a waiting module ran none of its code")
     check(not S.loaded.AllExtensions_RestedXP, "its folder is not even loaded")
     check(S.loaded.AllExtensions_QoL, "Quality of Life was loaded on demand")
@@ -957,7 +959,7 @@ function Scenarios.fork_appears()
     eq(#kit.sources, 2, "both folders offer the module")
     eq(table.concat(loaded, ", "), "AllExtensions_TestKit", "the one in use runs, and only that one")
     check(not S.loaded.AllExtensions_TestKit_Fork, "the fork is not loaded")
-    eq(#AE.order, 4, "one tab for the module, not two")
+    eq(#AE.order, 5, "one tab for the module, not two")
 
     AE:Open("kit")
     local page = window().pages.kit
@@ -1489,6 +1491,126 @@ function Scenarios.almanac_upgrade()
     row:Hover()
     has(GameTooltip:Lines(), "Ctrl-click:", "and used")
     noErrors("almanac upgrade")
+end
+
+---------------------------------------------------------------------------------------------
+-- ItemTree: a small fake of the Professions tab's recipe card and of ItemTree's prices
+---------------------------------------------------------------------------------------------
+
+local function fakeItemTree(prices)
+    local used = {}
+    ItemTree = {
+        Theme = { Colorise = function(_, text) return text end },
+        Prices = {
+            Lowest = function(id) return prices.lowest[id] end,
+            Vendor = function(id) return prices.vendor[id] end,
+        },
+        Professions = { pane = {
+            nodePool = { used = used },
+            names = { [2] = "Raw Fish" },
+            CoinText = function(copper) return copper .. "c" end,
+            SectionIndent = function() return "  " end,
+            ItemName = function(names, id) return names[id] end,
+        } },
+    }
+    -- A card whose hover shows "To reach 100 (on its own):", 20 crafts at 20c of materials each.
+    local card = CreateFrame("Button", nil, UIParent)
+    card.alone = { { text = "To reach 100 (on its own):", right = "20 crafts" } }
+    card.rect = { node = { out = 1, cost = {
+        crafts = 20, toRank = 100, copper = 400, priced = true,
+        parts = { { item = 2, count = 20, copper = 400 } },
+    } } }
+    used[1] = card
+    function card:Hover()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Brilliant Smallfish")
+        GameTooltip:AddDoubleLine(self.alone[1].text, self.alone[1].right)
+        GameTooltip:Show()
+    end
+    return card
+end
+
+function Scenarios.itemtree_profit()
+    -- sells for 1s on the auction house (95c after the 5% cut) and 6c at a vendor
+    local prices = { lowest = { [1] = 100 }, vendor = { [1] = 6 } }
+    local card = fakeItemTree(prices)
+    local AE = start({ ItemTree = "v1.3.0" })
+    eq(AE.modules.itemtree.state, "active", "module runs with ItemTree")
+    check(S.loaded.AllExtensions_ItemTree, "its folder was loaded when ItemTree had loaded")
+
+    card:Hover()
+    local lines = GameTooltip:Lines()
+    has(lines, "Profit per craft:", "the per craft head")
+    has(lines, "  Auction house | +75c", "95c a sale less 20c of materials")
+    has(lines, "  Vendor | -14c", "6c a sale less 20c: a loss")
+    has(lines, "Profit to reach 100:", "the head names the level ItemTree's section reaches")
+    has(lines, "  Auction house | +1500c", "20 sales of 95c less 400c")
+    has(lines, "  Vendor | -280c", "20 sales of 6c less 400c")
+    local count = GameTooltip:NumLines()
+    GameTooltip:Show()
+    eq(GameTooltip:NumLines(), count, "the lines are added once")
+
+    -- the pattern or the trainer fee counts in the climb, not per craft
+    card.rect.node.cost.copper, card.rect.node.cost.fee = 500, 100
+    card:Hover()
+    has(GameTooltip:Lines(), "  Auction house | +75c", "per craft: materials only")
+    has(GameTooltip:Lines(), "  Auction house | +1400c", "the climb: with the fee")
+
+    -- two made per craft
+    card.rect.node.n = 2
+    card:Hover()
+    has(GameTooltip:Lines(), "  Vendor | -8c", "two sales of 6c less 20c")
+    card.rect.node.n, card.rect.node.cost.copper, card.rect.node.cost.fee = nil, 400, nil
+
+    -- the cut is a setting
+    AE:Open("itemtree")
+    local page = window().pages.itemtree
+    exercise(page, "itemtree")
+    rowByLabel(page, "Auction house cut").spec.set(15)
+    eq(AllExtensionsDB.modules.itemtree.settings.cut, 15, "the cut is saved by the core")
+    card:Hover()
+    has(GameTooltip:Lines(), "  Auction house | +65c", "85c a sale less 20c")
+    rowByLabel(page, "Auction house cut").spec.set(5)
+
+    -- no auction price: the vendor alone
+    prices.lowest[1] = nil
+    card:Hover()
+    check(not GameTooltip:Lines():find("Auction house", 1, true), "no auction price: no auction row")
+    has(GameTooltip:Lines(), "  Vendor | -14c", "the vendor row stays")
+
+    -- a material without a price
+    prices.lowest[1] = 100
+    card.rect.node.cost.priced = false
+    card.rect.node.cost.parts[1].copper = nil
+    card:Hover()
+    has(GameTooltip:Lines(), "Profit unknown: no price for Raw Fish", "says which material has no price")
+    check(not GameTooltip:Lines():find("Profit per craft", 1, true), "and no profit")
+    card.rect.node.cost.priced = true
+    card.rect.node.cost.parts[1].copper = 400
+
+    -- a frame that is not a card on the canvas, and a card without the section
+    local other = CreateFrame("Button", nil, UIParent)
+    other.alone, other.rect = card.alone, card.rect
+    GameTooltip:SetOwner(other, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Brilliant Smallfish")
+    GameTooltip:Show()
+    eq(GameTooltip:NumLines(), 1, "a frame outside the canvas gets nothing")
+    card.alone = nil
+    GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
+    GameTooltip:AddLine("Brilliant Smallfish")
+    GameTooltip:Show()
+    eq(GameTooltip:NumLines(), 1, "a card without the section gets nothing")
+    card.alone = { { text = "To reach 100 (on its own):", right = "20 crafts" } }
+
+    -- the module's switch works at once
+    page.enable:Click()
+    card:Hover()
+    check(not GameTooltip:Lines():find("Profit", 1, true), "module off: no profit lines")
+    page.enable:Click()
+    card:Hover()
+    has(GameTooltip:Lines(), "Profit per craft:", "module on again: the lines are back")
+    ItemTree = nil
+    noErrors("itemtree profit")
 end
 
 ---------------------------------------------------------------------------------------------
