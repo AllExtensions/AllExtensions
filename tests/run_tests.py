@@ -5,10 +5,11 @@
     py -3 tests/run_tests.py almanac    scenarios whose name contains "almanac"
 
 Each scenario gets a fresh Lua 5.1 (the game's Lua version) with tests/wowstub.lua standing in
-for the game. The stand-in knows every addon folder of this repository: the ones at the top
-(AllExtensions and its modules) are "installed", the ones under examples/ and tests/addons/
-only when a scenario installs them. Folders are loaded from their own TOC, in TOC order, when
-the game would load them: AllExtensions at login, a module when AllExtensions asks for it. The
+for the game. The stand-in knows every addon folder of this repository and of the module
+repositories under modules/ (git submodules). AllExtensions and its modules are "installed",
+the folders under examples/ and tests/addons/ only when a scenario installs them. Folders are
+loaded from their own TOC, in TOC order, when the game would load them: AllExtensions at
+login, a module when AllExtensions asks for it. The
 stand-in is strict about widget methods and argument types, so typos and nil arguments fail
 here. It also writes down every hook, timer and event a module sets up directly instead of
 through its feature's handle, and the run fails on those: the core could not cut them when
@@ -25,8 +26,12 @@ from lupa import lua51
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = os.path.join(ROOT, "tests")
-# Where addon folders are, and whether they count as installed without a scenario saying so.
-PLACES = ((ROOT, True), (os.path.join(ROOT, "examples"), False), (os.path.join(TESTS, "addons"), False))
+MODULES = os.path.join(ROOT, "modules")
+# Where addon folders are, and whether they count as installed without a scenario saying so:
+# this repository, each module repository under modules/, the examples and the test modules.
+PLACES = ([(ROOT, True)]
+          + [(os.path.join(MODULES, repo), True) for repo in (sorted(os.listdir(MODULES)) if os.path.isdir(MODULES) else [])]
+          + [(os.path.join(ROOT, "examples"), False), (os.path.join(TESTS, "addons"), False)])
 
 # Globals the addons may read although the stand-in does not define them: optional API they
 # test for before use. Anything else that turns up undefined is reported, because it may be a typo.
@@ -68,11 +73,15 @@ def find_addons():
     for place, installed in PLACES:
         if not os.path.isdir(place):
             continue
+        here = 0
         for name in sorted(os.listdir(place)):
             folder = os.path.join(place, name)
             if os.path.isfile(os.path.join(folder, name + ".toc")):
                 meta, files = read_toc(folder, name)
                 found[name] = (folder, installed, meta, files)
+                here += 1
+        if not here and os.path.dirname(place) == MODULES:
+            sys.exit("%s has no addon folder. Run: git submodule update --init" % place)
     return found
 
 

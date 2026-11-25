@@ -9,14 +9,19 @@
     1. First run, no "## <version>" section in CHANGELOG.md yet: the script writes a draft
        section from the commit subjects since the last release and stops. Rewrite the draft
        for players (docs\WRITING.md) and delete its draft comment line.
-    2. Second run: checks the branch, the remote and the token, sets "## Version:" in the TOC
-       of every addon folder (AllExtensions, its modules and integrations: one download, one
-       version), runs tools\Build.ps1 (tests and zip), asks to go on, then commits "[<seedling emoji>] release: <version>",
+    2. Second run: checks the branch, the remote, the module repositories and the token, sets
+       "## Version:" in the core's TOC, runs tools\Build.ps1 (tests and zip), asks to go on,
+       then commits "[<seedling emoji>] release: <version>",
        moves main to it, tags v<version>, uploads the zip to CurseForge and pushes main, the
        branch and the tag to origin.
 
     A beta or alpha version (1.2.0-beta.1) is tagged on develop and main does not move.
     A hotfix release is merged back into develop afterwards.
+
+    Each module has a repository of its own, a git submodule under modules\, and its own
+    version. The download holds the commit of each module that this repository records. The
+    script stops when a module repository has uncommitted changes, is at another commit than
+    the recorded one, or when that commit is not on the module's remote yet.
 
     If the upload or the push fails, fix the cause and run the same command again: the script
     finds its own tag, skips the steps already done and does not upload the file twice.
@@ -31,7 +36,7 @@
 
 .PARAMETER DryRun
     Runs every check and the build, then stops. Commits, tags, uploads and pushes nothing,
-    and puts the TOCs back.
+    and puts the core's TOC back.
 
 .PARAMETER Yes
     Does not ask before committing and uploading.
@@ -66,7 +71,8 @@ $tocPath   = Join-Path $root 'AllExtensions\AllExtensions.toc'
 $clPath    = Join-Path $root 'CHANGELOG.md'
 $tocRel    = 'AllExtensions/AllExtensions.toc'
 $clRel     = 'CHANGELOG.md'
-# The TOC of every addon folder: the core's, and those of its modules and integrations.
+# The TOCs this repository holds: the core's. A module keeps its own version, set in its own
+# repository under modules\.
 . (Join-Path $PSScriptRoot 'Addons.ps1')
 $tocRels   = @(Get-AddonFolders $root | ForEach-Object { "$_/$_.toc" })
 $remote    = 'origin'
@@ -105,6 +111,32 @@ $branch = (Invoke-Git rev-parse --abbrev-ref HEAD) | Select-Object -First 1
 $isHotfix = $branch -like 'hotfix/*'
 if ($branch -ne 'develop' -and -not $isHotfix) {
     throw "Release from develop or a hotfix/* branch, not '$branch'."
+}
+
+# The download packs what is checked out under modules\. That has to be the commit of each
+# module that this repository records, and the commit has to be on the module's remote.
+if (Test-Path -LiteralPath (Join-Path $root '.gitmodules')) {
+    $modulePaths = @(Invoke-Git config --file .gitmodules --get-regexp '^submodule\..*\.path$' |
+        ForEach-Object { ($_ -split '\s+', 2)[1] })
+    foreach ($path in $modulePaths) {
+        $full = Join-Path $root $path
+        if (-not (Test-Path -LiteralPath (Join-Path $full '.git'))) {
+            throw "$path is not checked out. Run: git submodule update --init"
+        }
+        if (@(& git -C $full status --porcelain --untracked-files=all).Count -gt 0) {
+            throw "$path has uncommitted changes. Commit them in that repository first."
+        }
+        $recorded = ((Invoke-Git ls-tree HEAD -- $path) -split '\s+')[2]
+        $there    = (& git -C $full rev-parse HEAD) | Select-Object -First 1
+        if ($recorded -ne $there) {
+            throw "$path is at commit $($there.Substring(0, 7)), but this repository records $($recorded.Substring(0, 7)). Commit the module's new commit here, or run: git submodule update"
+        }
+        & git -C $full fetch --quiet
+        if ($LASTEXITCODE -ne 0) { throw "git fetch failed in $path (exit code $LASTEXITCODE)." }
+        if (@(& git -C $full branch -r --contains HEAD).Count -eq 0) {
+            throw "Commit $($there.Substring(0, 7)) of $path is not on its remote. Push that repository first."
+        }
+    }
 }
 
 # Only the files a release changes may be modified (the changelog and the TOCs); anything else
@@ -188,7 +220,16 @@ function New-ChangelogDraft([string]$ver, [string]$from) {
     $names = @{ rxp = 'RestedXP'; almanac = 'Almanac'; qol = 'Quality of Life'; ui = 'Window'; wording = 'Wording' }
     $internal = @('docs', 'tests', 'tools', 'repo', 'release', 'ci')
     $lines = @(); $left = @()
-    foreach ($s in @(Invoke-Git log --no-merges --reverse '--format=%s' $range)) {
+    $subjects = @(Invoke-Git log --no-merges --reverse '--format=%s' $range)
+    # A module's commits are in its own repository, not in this log: take the commits each
+    # module moved through since then.
+    if ($from) {
+        $moved = @(Invoke-Git diff --submodule=log $from HEAD -- modules |
+            ForEach-Object { if ($_ -match '^  > (.+)$') { $Matches[1] } })
+        [array]::Reverse($moved)
+        $subjects += $moved
+    }
+    foreach ($s in $subjects) {
         if ($s -match '^(?:\[[^\]]*\]\s*)?([a-z0-9-]+):\s*(.+)$') {
             $scope = $Matches[1]; $summary = $Matches[2]
             if ($internal -contains $scope) { $left += $s; continue }
@@ -286,7 +327,7 @@ foreach ($i in $interfaces) {
 
 # --- build ----------------------------------------------------------------------------
 
-# Every addon folder gets the version. $tocBefore keeps what to put back if the release stops.
+# The core's TOC gets the version. $tocBefore keeps what to put back if the release stops.
 $tocBefore = @{}
 foreach ($rel in $tocRels) {
     $path = Join-Path $root $rel
@@ -337,7 +378,7 @@ if (-not $Yes) {
     $answer = Read-Host "Commit, tag, upload to CurseForge and push? [y/N]"
     if ($answer -notmatch '^(y|yes)$') {
         Restore-Tocs
-        Write-Host 'Stopped. The TOCs are back as they were; CHANGELOG.md keeps your section.'
+        Write-Host 'Stopped. The TOC is back as it was; CHANGELOG.md keeps your section.'
         exit 1
     }
 }
