@@ -3,9 +3,10 @@
     Copies AllExtensions and its modules into the game's AddOns folder.
 
 .DESCRIPTION
-    Makes <AddOns>\<folder> an exact copy of each addon folder at the top of the repository
-    (AllExtensions, its modules and integrations): changed files are replaced and files that
-    no longer exist here are removed there. Other folders in AddOns are left alone, so a
+    Makes <AddOns>\<folder> an exact copy of each addon folder: AllExtensions from this
+    repository, its modules and integrations from the module repositories under modules\.
+    Changed files are replaced and files that no longer exist here are removed there. Other
+    folders in AddOns are left alone, so a
     module from somewhere else stays. Saved settings live in the game's WTF folder and are
     not touched.
 
@@ -32,7 +33,7 @@ $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Addons.ps1')
 if (-not (Test-Path -LiteralPath $AddOns -PathType Container)) { throw "No such folder: $AddOns" }
 
-$places = @($root)
+$places = @(Get-AddonPlaces $root)
 if ($Examples) { $places += (Join-Path $root 'examples') }
 
 $count = 0
