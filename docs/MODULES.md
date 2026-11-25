@@ -3,9 +3,10 @@
 This is the contract between AllExtensions and a module: what a module's folder must contain,
 what it may call, and what AllExtensions does in return. It describes API 1.
 
-A working example is in `examples\`: a module (`AllExtensions_Example`) and an integration for
-it (`AllExtensions_Example_RestedXP`). The modules of this repository
-(`AllExtensions_RestedXP`, `AllExtensions_Almanac`, `AllExtensions_QoL`) follow the same rules.
+`examples\` contains a module (`AllExtensions_Example`) and its integration
+(`AllExtensions_Example_RestedXP`). The modules that ship with AllExtensions follow the
+same rules. Each has its own repository under `modules\` in an AllExtensions clone with
+submodules.
 
 ## The parts
 
