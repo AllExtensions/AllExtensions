@@ -2,7 +2,7 @@
 
 Written 2026-11-22. They hold for every text a player or a visitor reads: the strings in the
 game, the TOC notes, the CurseForge description, the changelog and the README. The glossary
-also holds for what module authors read (`docs\MODULES.md`).
+also holds for what module authors read (`docs/MODULES.md`).
 
 - One word per thing, in the game and in every document. The glossary and the terms table
   below say which word.

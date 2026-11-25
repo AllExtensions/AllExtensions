@@ -3,10 +3,9 @@
 This is the contract between AllExtensions and a module: what a module's folder must contain,
 what it may call, and what AllExtensions does in return. It describes API 1.
 
-`examples\` contains a module (`AllExtensions_Example`) and its integration
+`examples/` contains a module (`AllExtensions_Example`) and its integration
 (`AllExtensions_Example_RestedXP`). The modules that ship with AllExtensions follow the
-same rules. Each has its own repository under `modules\` in an AllExtensions clone with
-submodules.
+same rules. Each has its own repository, cloned next to AllExtensions.
 
 ## The parts
 
@@ -143,7 +142,7 @@ M:Feature({
 | Field | Meaning |
 | --- | --- |
 | `id` | Start with a lowercase letter. Use lowercase letters, digits, and hyphens. Keep the ID when the feature still means the same thing. |
-| `label`, `desc`, `tip` | The switch's label, the line under it, the tooltip. `docs\WRITING.md` has the rules for these texts. |
+| `label`, `desc`, `tip` | The switch's label, the line under it, the tooltip. `docs/WRITING.md` has the rules for these texts. |
 | `default` | `false`: the feature starts off. Without it a new feature starts on. |
 | `perCharacter` | `true`: its on/off state is saved per character, not for the account. |
 | `needs` | A feature id, or a list. The feature runs only while all the listed features run. Its row appears under the first dependency if that feature belongs to the same module or integration. They must be declared before it. An integration's feature may also need a feature of its module. |
@@ -350,15 +349,17 @@ Use `M.data` and `M.chardata` for saved data managed by AllExtensions. A module 
 
 ## Checking a module without the game
 
-`py -3 tests\run_tests.py` loads AllExtensions and every module folder in Lua 5.1 against a
-strict stand-in for the game (`tests\wowstub.lua`). It catches typos, nil arguments and broken
+The README's "Working on it" section explains how to set up `.venv`.
+
+`.venv/bin/python tests/run_tests.py` loads AllExtensions and every module folder in Lua 5.1 against a
+strict stand-in for the game (`tests/wowstub.lua`). It catches typos, nil arguments and broken
 logic. The test run fails if it detects a direct call from a module or integration to
 `hooksecurefunc`, `HookScript`, `C_Timer.After`, `C_Timer.NewTicker`, or `RegisterEvent`. Use
 the feature handle `f` for these calls. It cannot tell whether another addon still looks the
 way a module expects. That needs the game.
-`tests\scenarios.lua` has a scenario for the example module to copy from.
+`tests/scenarios.lua` has a scenario for the example module to copy from.
 
-`tools\Install.ps1 -Examples` also installs the example module and its integration.
+`python3 tools/install.py --examples` also installs the example module and its integration.
 
 ## Not in API 1
 
