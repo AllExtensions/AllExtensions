@@ -107,7 +107,7 @@ modules\                          the module repositories, as git submodules
   AllExtensions_RestedXP\         the RestedXP module and its integrations for Questie and Almanac
   AllExtensions_Almanac\          the Almanac module
   AllExtensions_QoL\              the Quality of Life module
-AllExtensions_ItemTree\           the ItemTree module, until it has a repository of its own
+  AllExtensions_ItemTree\         the ItemTree module
 examples\                         an example module and integration for authors
 tests\                            offline tests and a preview renderer; addons\ holds modules for the tests
 tools\                            asset generator, build, install and release scripts
