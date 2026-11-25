@@ -52,6 +52,7 @@ CL_REL = "CHANGELOG.md"
 # repository.
 TOC_RELS = ["%s/%s.toc" % (name, name) for name in addons.addon_folders(ROOT)]
 REMOTE = "origin"
+SCRATCH = os.path.join(ROOT, "dist", "release")
 CF_SITE = os.environ.get("AE_CURSEFORGE_SITE") or "https://wow.curseforge.com"  # override: tests only
 DRAFT_MARK = "<!-- draft:"
 VERSION_LINE = re.compile(r"(?m)^## Version:[ \t]*\S+")
@@ -313,6 +314,36 @@ def merge_hotfix_into_develop(version, notes, scratch):
     git("push", REMOTE, "develop")
 
 
+# --- GitHub release -------------------------------------------------------------------
+
+def uploaded_zip(version):
+    """The copy of the zip that went to CurseForge. A later build writes the zip in dist/ again."""
+    return os.path.join(SCRATCH, "AllExtensions-%s.zip" % version)
+
+
+def github_release(version, notes, repo=None):
+    """Creates the GitHub release of a version with the uploaded zip and the changelog section.
+    The tag has to be on GitHub already. Without repo ("owner/name"), gh takes the repository
+    of this clone. Returns whether the release was created."""
+    os.makedirs(SCRATCH, exist_ok=True)
+    notes_file = os.path.join(SCRATCH, "notes.md")
+    write_text(notes_file, notes + "\n")
+    command = ["gh", "release", "create", "v" + version, uploaded_zip(version), "--verify-tag",
+               "--title", "AllExtensions " + version, "--notes-file", notes_file]
+    if repo:
+        command += ["--repo", repo]
+    if "-" in version:
+        command.append("--prerelease")
+    try:
+        created = subprocess.run(command, cwd=ROOT).returncode == 0
+    except OSError:
+        created = False
+    if not created:
+        print("Warning: gh release create failed; the CurseForge release and the tag are done. Run: "
+              + shlex.join(command), file=sys.stderr)
+    return created
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", help="the new version, such as 1.1.0 or 1.2.0-beta.1, or major, minor or patch "
@@ -505,15 +536,14 @@ def main():
             print("Stopped. The TOC is back as it was; CHANGELOG.md keeps your section.")
             sys.exit(1)
 
-    scratch = os.path.join(ROOT, "dist", "release")
-    os.makedirs(scratch, exist_ok=True)
+    os.makedirs(SCRATCH, exist_ok=True)
 
     # --- commit, main, tag ------------------------------------------------------------
 
     if not resume:
         git("add", "--", *TOC_RELS, CL_REL)
         if not git_ok("diff", "--cached", "--quiet"):
-            message_file = os.path.join(scratch, "commit.txt")
+            message_file = os.path.join(SCRATCH, "commit.txt")
             write_text(message_file, "[🌱] release: %s\n" % version)
             step("Committing '[🌱] release: %s' on %s" % (version, branch))
             git("commit", "--quiet", "-F", message_file)
@@ -524,7 +554,7 @@ def main():
         tag_text = "AllExtensions %s\n\n%s\n" % (version, notes)
         if module_commits:
             tag_text += "\nModule commits:\n" + "".join("%s %s\n" % module for module in module_commits.items())
-        tag_file = os.path.join(scratch, "tag.txt")
+        tag_file = os.path.join(SCRATCH, "tag.txt")
         write_text(tag_file, tag_text)
         step("Tagging " + tag)
         git("tag", "-a", tag, "--cleanup=verbatim", "-F", tag_file, "HEAD")
@@ -542,7 +572,7 @@ def main():
             "gameVersions": [int(v["id"]) for v in game_versions],
             "releaseType": release_type,
         }
-        write_text(os.path.join(scratch, "metadata.json"), json.dumps(metadata, indent=2))
+        write_text(os.path.join(SCRATCH, "metadata.json"), json.dumps(metadata, indent=2))
         step("Uploading to CurseForge project " + project_id)
         # Run from dist/ with names of our own: curl reads ";" and "," in a form value as options.
         status, body = curl(token, "--retry", "3", "--retry-delay", "10",
@@ -553,6 +583,7 @@ def main():
             sys.exit("CurseForge upload failed (HTTP %s): %s\nNothing was pushed. Fix the cause and run the same "
                      "command again." % (status, body))
         file_id = json.loads(body)["id"]
+        shutil.copyfile(zip_path, uploaded_zip(version))
         write_text(record, json.dumps({"version": version, "projectId": project_id, "fileId": file_id,
                                        "uploaded": datetime.datetime.now().astimezone().isoformat()}, indent=2) + "\n")
         print("  CurseForge file %s (processing takes a few minutes before it is public)" % file_id)
@@ -564,21 +595,11 @@ def main():
     git("push", "--atomic", REMOTE, *refs)
 
     if is_hotfix:
-        merge_hotfix_into_develop(version, notes, scratch)
+        merge_hotfix_into_develop(version, notes, SCRATCH)
 
     if args.github_release:
         step("Creating the GitHub release " + tag)
-        notes_file = os.path.join(scratch, "notes.md")
-        write_text(notes_file, notes + "\n")
-        command = ["gh", "release", "create", tag, zip_path, "--title", "AllExtensions " + version,
-                   "--notes-file", notes_file] + ([] if is_stable else ["--prerelease"])
-        try:
-            created = subprocess.run(command, cwd=ROOT).returncode == 0
-        except OSError:
-            created = False
-        if not created:
-            print("Warning: gh release create failed; the CurseForge release and the tag are done. Run: "
-                  + shlex.join(command), file=sys.stderr)
+        github_release(version, notes)
 
     print()
     print("AllExtensions %s released." % version)
