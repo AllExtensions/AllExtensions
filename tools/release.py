@@ -27,8 +27,8 @@ If the upload or the push fails, fix the cause and run the same command again: t
 finds its own tag, skips the steps already done and does not upload the file twice.
 
 The CurseForge project comes from "## X-Curse-Project-ID:" in the TOC. The API token comes
-from the CF_API_TOKEN environment variable, or from the "env" block of
-settings.local.json. Create one at https://authors.curseforge.com/#/settings/api-tokens.
+from the CF_API_TOKEN environment variable, or from a CF_API_TOKEN=... line in the .env file
+next to the README. Create one at https://authors.curseforge.com/#/settings/api-tokens.
 """
 import argparse
 import datetime
@@ -188,11 +188,14 @@ def changelog_draft(version, since):
 
 def curseforge_token():
     token = os.environ.get("CF_API_TOKEN") or os.environ.get("CF_API_KEY")
-    local = os.path.join(ROOT, "settings.local.json")
+    local = os.path.join(ROOT, ".env")
     if not token and os.path.isfile(local):
-        token = (json.loads(read_text(local)).get("env") or {}).get("CF_API_TOKEN")
+        for line in read_text(local).splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() == "CF_API_TOKEN":
+                token = value.strip().strip("'\"")
     if not token:
-        sys.exit("No CurseForge token: set CF_API_TOKEN, or add it to the env block of settings.local.json.")
+        sys.exit("No CurseForge token: set CF_API_TOKEN, or add a CF_API_TOKEN=... line to .env.")
     return token
 
 

@@ -1,5 +1,5 @@
-# API keys live here; never commit it.
-settings.local.json
+# The CurseForge API token for tools/release.py lives here; never commit it.
+.env
 
 # Build output: tools/build.py and tests/render.py recreate it.
 dist/

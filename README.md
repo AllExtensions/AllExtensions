@@ -199,7 +199,7 @@ If the upload or release push fails, fix the cause and run the same command agai
 - `--github-release` also creates a GitHub release with the zip.
 - `--game-version 1.60.1` picks the CurseForge game version by hand.
 
-**Setup.** Add `## X-Curse-Project-ID: <id>` to the core's TOC. The ID is under About Project on the CurseForge page. Put a CurseForge API token in the `CF_API_TOKEN` environment variable or the `env` block of `settings.local.json`, which git ignores. [Create a CurseForge API token](https://authors.curseforge.com/#/settings/api-tokens).
+**Setup.** Add `## X-Curse-Project-ID: <id>` to the core's TOC. The ID is under About Project on the CurseForge page. Put a CurseForge API token in the `CF_API_TOKEN` environment variable. Or add `CF_API_TOKEN=<token>` as a line in `.env` in the repository's top folder. `.gitignore` lists `.env`, so git ignores it. [Create a CurseForge API token](https://authors.curseforge.com/#/settings/api-tokens).
 
 Set the project description, logo and summary by hand on CurseForge. The script uploads files only. The description is in `docs/curseforge-description.md`, and `tools/make_assets.py` writes the 400x400 logo to `docs/curseforge-logo.png`. Use "Quest tools for RestedXP Guides, routing for Almanac, and Group Finder loot estimates" as the summary.
 
