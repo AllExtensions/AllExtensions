@@ -63,10 +63,10 @@ Each module has its own download. Install the folders you want. Each repository 
 
 | Module | Extends | What it does |
 | --- | --- | --- |
-| [RestedXP](https://github.com/AllExtensions/AllExtensions_RestedXP) | RestedXP Guides | Keeps your quest tracker in step with the guide and shows which quests it needs. |
-| [Almanac](https://github.com/AllExtensions/AllExtensions_Almanac) | Almanac | Route to quests in Almanac's list. |
-| [Quality of Life](https://github.com/AllExtensions/AllExtensions_QoL) | No other addon | Small helpers for everyday play. |
-| [ItemTree](https://github.com/AllExtensions/AllExtensions_ItemTree) | ItemTree | See profit on recipe cards in ItemTree's Professions tab. |
+| [RestedXP](https://github.com/AllExtensions/AllExtensions_RestedXP) | RestedXP Guides | Updates your quest tracker for the current steps and shows which quests the guide needs. |
+| [Almanac](https://github.com/AllExtensions/AllExtensions_Almanac) | Almanac | Routes to a quest in Almanac's list when you hold the selected key and click the quest. |
+| [Quality of Life](https://github.com/AllExtensions/AllExtensions_QoL) | No other addon | Adds small helpers for everyday play. |
+| [ItemTree](https://github.com/AllExtensions/AllExtensions_ItemTree) | ItemTree | Adds sale prices and profit to recipe card tooltips in ItemTree's Professions tab. |
 
 RestedXP has integrations for Questie and Almanac. Quality of Life has an integration for Shortest Path Forever.
 

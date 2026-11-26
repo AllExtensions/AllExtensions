@@ -739,7 +739,7 @@ local DEMO = { format = 1, date = "2026-11-27", modules = {
                       link = "https://github.com/kai-addons/AllExtensions_ProfessionCooldownsAndReagentTrackerClassic" } },
         more = { "AllExtensions: Profession Cooldowns for Altoholic", "Altoholic", "Ann", "TradeSkillMaster", "Kai" },
     }),
-    Demo("qol", "Quality of Life", "Small helpers for everyday play.", {
+    Demo("qol", "Quality of Life", "Adds small helpers for everyday play.", {
         icon = "Interface\\Icons\\INV_Misc_Gear_01", folder = "AllExtensions_QoL", author = "Oldkisik",
         link = "https://github.com/AllExtensions/AllExtensions_QoL",
         integrations = {

@@ -45,7 +45,7 @@ the TOC carries everything the window says about a module that is not loaded.
 ```
 ## Interface: 16001
 ## Title: AllExtensions: Example
-## Notes: An example module: a note on the screen when you gain a level.
+## Notes: Shows an example note on your screen when you gain a level.
 ## Author: Your name
 ## Version: 1.0.0
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
