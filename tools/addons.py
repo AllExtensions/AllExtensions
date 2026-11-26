@@ -4,6 +4,7 @@ An addon folder is a folder with a TOC of its own name: AllExtensions/AllExtensi
 AllExtensions_RestedXP/AllExtensions_RestedXP.toc and so on. The core is at the top of this
 repository. Each module has a repository of its own, cloned next to this one in a folder named
 AllExtensions_<module>: the module's folder and the folders of its integrations are at its top.
+AllExtensions_Template (the example module) and AllExtensions_Catalog (the list) are not modules.
 These folders are what gets installed and packed. AllExtensions itself comes first.
 
 A Lua file may hold lines that are installed but not packed: a demo, a test command. They
@@ -24,12 +25,22 @@ def addon_folders(place):
     return [n for n in names if n == "AllExtensions"] + [n for n in names if n != "AllExtensions"]
 
 
+TEMPLATE, CATALOG = "AllExtensions_Template", "AllExtensions_Catalog"
+
+
 def module_repos(root=ROOT):
-    """The folders named AllExtensions_<module> next to this repository."""
+    """The folders named AllExtensions_<module> next to this repository. The template and the
+    catalog are not modules."""
     beside = os.path.dirname(root)
     return [os.path.join(beside, name) for name in sorted(os.listdir(beside))
-            if name.startswith("AllExtensions_") and os.path.join(beside, name) != root
-            and os.path.isdir(os.path.join(beside, name))]
+            if name.startswith("AllExtensions_") and name not in (TEMPLATE, CATALOG)
+            and os.path.join(beside, name) != root and os.path.isdir(os.path.join(beside, name))]
+
+
+def template_repo(root=ROOT):
+    """The template repository next to this one: the example module and integration. It may
+    be missing. Its folders are installed only by tools/install.py --examples."""
+    return os.path.join(os.path.dirname(root), TEMPLATE)
 
 
 def addon_places(root=ROOT):

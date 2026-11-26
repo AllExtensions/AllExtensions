@@ -29,14 +29,17 @@ def main():
     parser.add_argument("--addons", default=ADDONS, metavar="FOLDER",
                         help="the game's AddOns folder (default: %(default)s)")
     parser.add_argument("--examples", action="store_true",
-                        help="also install the example module and integration from examples/")
+                        help="also install the example module and integration from the AllExtensions_Template folder next to this repository")
     args = parser.parse_args()
     if not os.path.isdir(args.addons):
         sys.exit("No such folder: %s" % args.addons)
 
     places = addons.addon_places()
     if args.examples:
-        places.append(os.path.join(addons.ROOT, "examples"))
+        template = addons.template_repo()
+        if not os.path.isdir(template):
+            sys.exit("No template repository at %s. Clone AllExtensions_Template there to use --examples." % template)
+        places.append(template)
 
     count, installed = 0, []
     for place in places:
