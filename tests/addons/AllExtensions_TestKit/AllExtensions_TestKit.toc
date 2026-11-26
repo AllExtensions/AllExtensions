@@ -3,6 +3,7 @@
 ## Notes: A module whose content each test decides.
 ## Author: Tester
 ## Version: 0.1
+## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions
 ## X-AllExtensions-API: 1

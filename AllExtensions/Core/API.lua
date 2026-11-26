@@ -145,7 +145,7 @@ function API:Integration(addon)
 end
 
 -- For other addons and macros: the window.
-function API:Open(tab) AE:Open(tab) end
-function API:Toggle(tab) AE:Toggle(tab) end
+function API:Open(page) AE:Open(page) end
+function API:Toggle(page) AE:Toggle(page) end
 
 _G.AllExtensions = API

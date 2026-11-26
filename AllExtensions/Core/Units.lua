@@ -38,15 +38,15 @@ local Units = {}
 AE.Units = Units
 
 AE.modules = {} -- id -> module
-AE.order = {}   -- modules in tab order
+AE.order = {}   -- modules in the sidebar's order
 Units.sourceByAddon = {}
 
 local ID = "^[a-z][a-z0-9%-]*$"
 -- words /ae already understands: a module of that name could not be opened
 local RESERVED = { settings = 1, options = 1, config = 1, minimap = 1, reset = 1 }
--- the tab order players know; other modules follow by name
+-- the order players know; other modules follow by name
 local OWN_ORDER = { rxp = 1, almanac = 2, qol = 3 }
-local DEFAULT_ICON = "Interface\\Icons\\INV_Misc_Gear_01"
+Units.DEFAULT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 
 local function Split(text)
     local list = {}
@@ -102,6 +102,8 @@ local function ReadSource(index)
         source.outdated = true
     elseif not AE.IsLoadOnDemand(addon) then
         source.problem = "The TOC needs LoadOnDemand: 1."
+    elseif source.kind == "module" and not source.icon then
+        source.problem = "The TOC needs IconTexture."
     elseif source.kind == "integration" and not source.needs then
         source.problem = "The integration's TOC needs X-AllExtensions-Addon."
     elseif reason and reason ~= "DEMAND_LOADED" and not reason:find("^DEP_") then
@@ -211,7 +213,7 @@ function AE.ModuleIcon(module)
         if fromToc then return fromToc end
         if source.needsIcon and AE.AddOnState(module.addon) ~= "missing" then return source.needsIcon end
     end
-    return source.icon or DEFAULT_ICON
+    return source.icon or Units.DEFAULT_ICON
 end
 
 ---------------------------------------------------------------------------------------------

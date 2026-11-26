@@ -3,6 +3,7 @@
 ## Notes: Another folder with the same module.
 ## Author: Forker
 ## Version: 0.2
+## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions
 ## X-AllExtensions-API: 1

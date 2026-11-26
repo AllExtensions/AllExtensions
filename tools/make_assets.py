@@ -145,23 +145,17 @@ def gear(size, teeth=8):
     return lambda x, y: coverage(inside, x, y)
 
 
-# --- gradients ----------------------------------------------------------------------------
+def magnifier(size):
+    """A ring with a handle to the lower right."""
+    c, r, line = size * 0.42, size * 0.27, size * 0.12
+    a, b = c + r * 0.72, size * 0.88  # the handle leaves the ring at a and ends at b
 
-def fade_lr(w, h):
-    """Solid on the left, clear on the right (a smooth step)."""
-    def a(x, y):
-        t = (x + 0.5) / w
-        return 1 - (t * t * (3 - 2 * t))
-    return a
+    def inside(px, py):
+        if abs(math.hypot(px - c, py - c) - r) <= line / 2:
+            return True
+        return segment_dist(px, py, a, a, b, b) <= size * 0.075
 
-
-def glow_line(w, h):
-    """A soft horizontal light: bright along the middle row, fading up, down and to both ends."""
-    def a(x, y):
-        v = abs((y + 0.5) - h / 2) / (h / 2)
-        u = abs((x + 0.5) - w / 2) / (w / 2)
-        return max(0.0, (1 - v) ** 2.2) * max(0.0, 1 - u ** 3)
-    return a
+    return lambda x, y: coverage(inside, x, y)
 
 
 # --- logo: a puzzle piece (the usual sign for an extension) ---------------------------------
@@ -249,10 +243,10 @@ def main():
     write_tga("close", 16, 16, white(strokes([(4, 4, 12, 12), (12, 4, 4, 12)], 1.8), 16, 16))
     write_tga("chevron", 16, 16, white(strokes([(4, 6, 8, 10.5), (8, 10.5, 12, 6)], 1.7), 16, 16))
     write_tga("gear", 32, 32, white(gear(32), 32, 32))
-    write_tga("fade", 64, 8, white(fade_lr(64, 8), 64, 8))
-    write_tga("glow", 64, 16, white(glow_line(64, 16), 64, 16))
+    write_tga("search", 32, 32, white(magnifier(32), 32, 32))
     write_tga("logo", 64, 64, logo_pixel(64))
-    write_tga("banner", 512, 64, banner_pixel(512, 64))
+    # drawn across the header, 1094x68 in a window 1100 wide (Theme.lua): near 1:1, square tiles
+    write_tga("banner", 1024, 64, banner_pixel(1024, 64))
     write_png(os.path.join(DOCS, "curseforge-logo.png"), 400, 400, page_logo_pixel(400))
 
 

@@ -23,10 +23,13 @@ Core\Features.lua
 Core\Units.lua
 Core\API.lua
 Core\Commands.lua
+Core\CatalogData.lua
 
 UI\Theme.lua
 UI\Widgets.lua
 UI\Pages.lua
+UI\Sidebar.lua
+UI\Browse.lua
 UI\MainFrame.lua
 UI\Minimap.lua
 

@@ -1,5 +1,5 @@
--- Building blocks of the window: rounded plates, buttons, switches, drop-downs, a scroll
--- area. Plain frames and our own textures only (no Blizzard templates), so nothing here
+-- Building blocks of the window: rounded plates, buttons, switches, drop-downs, a text box, a
+-- scroll area. Plain frames and our own textures only (no Blizzard templates), so nothing here
 -- is protected and the window opens and closes in combat too.
 
 local _, AE = ...
@@ -14,7 +14,8 @@ AE.Widgets = W
 -- Text
 ---------------------------------------------------------------------------------------------
 
--- A font string from a game font (so every language keeps its own typeface), at our size.
+-- A font string from a game font (so every language keeps its own typeface), at our size. Given
+-- a width (SetWidth), its text wraps, a word longer than a line too: no text is cut off.
 function W.Text(parent, template, size, color, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY", template or "GameFontHighlight")
     if size then
@@ -23,7 +24,25 @@ function W.Text(parent, template, size, color, layer)
     end
     if color then fs:SetTextColor(color[1], color[2], color[3], color[4] or 1) end
     fs:SetJustifyH("LEFT")
+    fs:SetNonSpaceWrap(true)
     return fs
+end
+
+-- The height of one line of text in fs.
+function W.LineHeight(fs)
+    local text = fs:GetText()
+    fs:SetText("X")
+    local one = fs:GetStringHeight() or 0
+    fs:SetText(text)
+    return one
+end
+
+-- How much taller than one line the text of fs is: 0 while it fits on one line. The wrapped
+-- height is known at once only for a font string with a width of its own (SetWidth), not for
+-- one that takes its width from two anchors.
+function W.Extra(fs)
+    local one = W.LineHeight(fs)
+    return math.max(0, math.floor((fs:GetStringHeight() or 0) - one + 0.5))
 end
 
 local function Sound(name)
@@ -54,8 +73,7 @@ function Shape:SetBlendMode(mode)
 end
 
 -- o.layer, o.sub: draw layer; o.corner: drawn corner size (8); o.inset: pulled in on all sides;
--- o.hollow: no middle piece (outlines); o.open: no bottom edge, the sides run down to the
--- anchor's bottom (tabs); o.color = { r, g, b, a }
+-- o.hollow: no middle piece (outlines); o.color = { r, g, b, a }
 function W.Shape(owner, anchor, file, o)
     o = o or {}
     anchor = anchor or owner
@@ -78,35 +96,23 @@ function W.Shape(owner, anchor, file, o)
     top:SetPoint("TOPLEFT", tl, "TOPRIGHT")
     top:SetPoint("BOTTOMRIGHT", tr, "BOTTOMLEFT")
     local left, right = add(0, A, A, B), add(B, 1, A, B)
-    local br
-    if o.open then
-        left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT")
-        left:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMLEFT", inset + c, 0)
-        right:SetPoint("TOPRIGHT", tr, "BOTTOMRIGHT")
-        right:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", -inset - c, 0)
-    else
-        local bl = add(0, A, B, 1)
-        bl:SetSize(c, c)
-        bl:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", inset, inset)
-        br = add(B, 1, B, 1)
-        br:SetSize(c, c)
-        br:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", -inset, inset)
-        local bottom = add(A, B, B, 1)
-        bottom:SetPoint("TOPLEFT", bl, "TOPRIGHT")
-        bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
-        left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT")
-        left:SetPoint("BOTTOMRIGHT", bl, "TOPRIGHT")
-        right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT")
-        right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
-    end
+    local bl = add(0, A, B, 1)
+    bl:SetSize(c, c)
+    bl:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", inset, inset)
+    local br = add(B, 1, B, 1)
+    br:SetSize(c, c)
+    br:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", -inset, inset)
+    local bottom = add(A, B, B, 1)
+    bottom:SetPoint("TOPLEFT", bl, "TOPRIGHT")
+    bottom:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
+    left:SetPoint("TOPLEFT", tl, "BOTTOMLEFT")
+    left:SetPoint("BOTTOMRIGHT", bl, "TOPRIGHT")
+    right:SetPoint("TOPLEFT", tr, "BOTTOMLEFT")
+    right:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
     if not o.hollow then
         local mid = add(A, B, A, B)
         mid:SetPoint("TOPLEFT", tl, "BOTTOMRIGHT")
-        if o.open then
-            mid:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", -inset - c, 0)
-        else
-            mid:SetPoint("BOTTOMRIGHT", br, "TOPLEFT")
-        end
+        mid:SetPoint("BOTTOMRIGHT", br, "TOPLEFT")
     end
     if o.color then shape:SetColor(unpack(o.color)) end
     return shape
@@ -314,30 +320,48 @@ function W.OpenMenu(owner, options, current, onPick, width)
     if menu:IsShown() and menu.owner == owner then return CloseMenu() end
     menu.owner, menu.onPick = owner, onPick
     width = width or owner:GetWidth()
+    local y = 3
     for i, option in ipairs(options) do
         local row = MenuRow(i)
         row.key = option.key
+        row.text:SetWidth(width - 26)
         row.text:SetText(option.label)
-        local c = option.key == current and C.tabTextOn or C.text
+        local c = option.key == current and C.chosenText or C.text
         row.text:SetTextColor(c[1], c[2], c[3])
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", 3, -3 - (i - 1) * 22)
+        row:SetPoint("TOPLEFT", 3, -y)
         row:SetPoint("RIGHT", -3, 0)
+        row:SetHeight(22 + W.Extra(row.text))
         row:Show()
+        y = y + row:GetHeight()
     end
     for i = #options + 1, #menu.rows do menu.rows[i]:Hide() end
-    menu:SetSize(width, #options * 22 + 6)
+    menu:SetSize(width, y + 3)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
     menu:Show()
 end
 
 -- d:SetValue(key) shows that option's label; onPick(key) runs when the player chooses one.
+-- options may be a function that returns them, read each time they are needed. w = nil: as
+-- wide as its longest label. A label too long for the width wraps and the dropdown grows.
 function W.Dropdown(parent, w, options, onPick)
+    local given = options
+    local function list() return type(given) == "function" and given() or given end
     local d = W.Button(parent, "", w, 22)
     d.label:ClearAllPoints()
     d.label:SetPoint("LEFT", 10, 0)
     d.label:SetJustifyH("LEFT")
+    if not w then
+        w = 60
+        for _, option in ipairs(list()) do
+            d.label:SetText(option.label)
+            w = math.max(w, math.ceil(d.label:GetStringWidth() or 0) + 36)
+        end
+        d.label:SetText("")
+    end
+    d.label:SetWidth(w - 36)
+    d:SetSize(w, 22)
     d:SetScript("OnMouseDown", nil)
     d:SetScript("OnMouseUp", nil)
     local arrow = d:CreateTexture(nil, "OVERLAY")
@@ -348,15 +372,16 @@ function W.Dropdown(parent, w, options, onPick)
     local value
     function d:SetValue(key)
         value = key
+        local options = list()
         local text = options[1] and options[1].label or ""
         for _, option in ipairs(options) do
             if option.key == key then text = option.label end
         end
         self.label:SetText(text)
-        self:SetSize(w, 22)
+        self:SetSize(w, 22 + W.Extra(self.label))
     end
     d:SetScript("OnClick", function(self)
-        W.OpenMenu(self, options, value, function(key)
+        W.OpenMenu(self, list(), value, function(key)
             self:SetValue(key)
             if onPick then onPick(key) end
         end, w)
@@ -415,6 +440,179 @@ function W.Stepper(parent, min, max, step, onChange)
     s.minus, s.plus = minus, plus
     paint()
     return s
+end
+
+---------------------------------------------------------------------------------------------
+-- Window: plate, edge and close button; the player drags it, Escape closes it
+---------------------------------------------------------------------------------------------
+
+-- Built hidden. onMoved() runs after the player dragged it. f.close is the close button.
+function W.Window(name, w, h, strata, onMoved)
+    local f = CreateFrame("Frame", name, UIParent)
+    f:Hide()
+    f:SetSize(w, h)
+    f:SetFrameStrata(strata)
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        onMoved()
+    end)
+    tinsert(UISpecialFrames, name) -- Escape closes it
+
+    W.Shape(f, f, Tex("fill4"), { layer = "BACKGROUND", sub = -8, color = C.window })
+    W.Shape(f, f, Tex("ring4"), { layer = "BORDER", sub = 7, hollow = true, color = C.line })
+    local close = W.IconButton(f, "close", 26, 12)
+    close:SetPoint("TOPRIGHT", -12, -12)
+    close:SetScript("OnClick", function() f:Hide() end)
+    W.Tip(close, _G.CLOSE or "Close", nil, function(tooltip, self) tooltip:SetOwner(self, "ANCHOR_TOP") end)
+    f.close = close
+    return f
+end
+
+---------------------------------------------------------------------------------------------
+-- Text boxes: one line
+---------------------------------------------------------------------------------------------
+
+-- A box on a sunken plate. It takes the keyboard only when clicked and gives it back on
+-- Escape, Enter and when hidden (a hidden box that has the keyboard keeps the keys from the
+-- game). Returns the box and its ring.
+local function Box(parent, w)
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(w, T.size.inputH)
+    box:SetAutoFocus(false)
+    box:SetFontObject(_G.GameFontHighlight)
+    local font, _, flags = box:GetFont()
+    if font then box:SetFont(font, 12, flags) end
+    box:SetTextColor(C.text[1], C.text[2], C.text[3])
+    W.Shape(box, box, Tex("fill4"), { layer = "BACKGROUND", color = C.sunken })
+    local ring = W.Shape(box, box, Tex("ring4"), { layer = "BORDER", hollow = true, color = C.lineSoft })
+    box:SetScript("OnEscapePressed", box.ClearFocus)
+    box:SetScript("OnEnterPressed", box.ClearFocus)
+    box:SetScript("OnHide", box.ClearFocus)
+    return box, ring
+end
+
+local function Ring(box, ring)
+    local c = box:HasFocus() and C.line or C.lineSoft
+    ring:SetColor(c[1], c[2], c[3], c[4])
+end
+
+-- For a search. hint: grey text while it is empty; onChange(text) runs on every change.
+function W.Input(parent, w, hint, onChange)
+    local box, ring = Box(parent, w)
+    box:SetTextInsets(28, 26, 0, 0)
+    box:SetMaxLetters(60)
+    local glyph = box:CreateTexture(nil, "ARTWORK")
+    glyph:SetSize(14, 14)
+    glyph:SetPoint("LEFT", 9, 0)
+    glyph:SetTexture(Tex("search"))
+    -- one line, the only text that cannot wrap: the offline tests check that it fits
+    local grey = W.Text(box, "GameFontHighlight", 12, C.textDim)
+    grey:SetPoint("LEFT", 28, 0)
+    grey:SetWidth(w - 54)
+    grey:SetWordWrap(false)
+    grey:SetText(hint)
+    box.hint = grey
+
+    local clear = CreateFrame("Button", nil, box)
+    clear:SetSize(22, 22)
+    clear:SetPoint("RIGHT", -2, 0)
+    local cross = clear:CreateTexture(nil, "ARTWORK")
+    cross:SetSize(10, 10)
+    cross:SetPoint("CENTER")
+    cross:SetTexture(Tex("close"))
+    cross:SetVertexColor(C.textDim[1], C.textDim[2], C.textDim[3])
+    clear:SetScript("OnEnter", function() cross:SetVertexColor(C.accent[1], C.accent[2], C.accent[3]) end)
+    clear:SetScript("OnLeave", function() cross:SetVertexColor(C.textDim[1], C.textDim[2], C.textDim[3]) end)
+    clear:SetScript("OnClick", function()
+        box:ClearFocus()
+        box:SetText("")
+    end)
+    box.clear = clear
+
+    local function paint()
+        local focused, empty = box:HasFocus() and true or false, box:GetText() == ""
+        grey:SetShown(empty and not focused)
+        clear:SetShown(not empty)
+        Ring(box, ring)
+        local g = focused and C.accent or C.textDim
+        glyph:SetVertexColor(g[1], g[2], g[3])
+    end
+    box:SetScript("OnEditFocusGained", paint)
+    box:SetScript("OnEditFocusLost", paint)
+    box:SetScript("OnTextChanged", function(self)
+        paint()
+        if onChange then onChange(self:GetText()) end
+    end)
+    paint()
+    return box
+end
+
+-- For a text to copy, such as a link. It is shown whole: it wraps, inside a word too, and the
+-- plate grows. The player cannot change it, and a click selects all of it so that Ctrl+C
+-- copies it. copy:SetValue(text); copy.box is the edit box that holds the text.
+function W.CopyBox(parent, w)
+    local copy = CreateFrame("Frame", nil, parent)
+    copy:SetSize(w, T.size.inputH)
+    W.Shape(copy, copy, Tex("fill4"), { layer = "BACKGROUND", color = C.sunken })
+    local ring = W.Shape(copy, copy, Tex("ring4"), { layer = "BORDER", hollow = true, color = C.lineSoft })
+    local text = W.Text(copy, "GameFontHighlight", 12, C.text)
+    text:SetPoint("LEFT", 9, 0)
+    text:SetWidth(w - 18)
+    local selection = copy:CreateTexture(nil, "ARTWORK")
+    selection:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.25)
+    selection:SetPoint("TOPLEFT", text, "TOPLEFT", -2, 1)
+    selection:SetPoint("BOTTOMLEFT", text, "BOTTOMLEFT", -2, -1)
+
+    -- An edit box shows one line: the player sees the text above, this box holds the selection.
+    local box = CreateFrame("EditBox", nil, copy)
+    box:SetAllPoints()
+    box:SetAutoFocus(false)
+    box:SetFontObject(_G.GameFontHighlight)
+    box:SetAlpha(0)
+    box:SetScript("OnEscapePressed", box.ClearFocus)
+    box:SetScript("OnEnterPressed", box.ClearFocus)
+    box:SetScript("OnHide", box.ClearFocus)
+    local value = ""
+    local function paint()
+        selection:SetShown(box:HasFocus() and value ~= "")
+        Ring(box, ring)
+    end
+    function copy:SetValue(str)
+        value = str or ""
+        text:SetText(value)
+        box:SetText(value)
+        box:SetCursorPosition(0)
+        if box:HasFocus() then box:HighlightText() end
+        selection:SetWidth(math.ceil(math.min(text:GetUnboundedStringWidth() or 0, w - 18)) + 4)
+        self:SetHeight(T.size.inputH + W.Extra(text))
+        paint()
+    end
+    box:SetScript("OnTextChanged", function(self, typed)
+        if typed and self:GetText() ~= value then
+            self:SetText(value)
+            self:HighlightText()
+        end
+    end)
+    box:SetScript("OnEditFocusGained", function(self)
+        self:HighlightText()
+        paint()
+    end)
+    box:SetScript("OnEditFocusLost", function(self)
+        self:HighlightText(0, 0)
+        self:SetCursorPosition(0)
+        paint()
+    end)
+    -- the click that gave it the keyboard also placed the cursor
+    box:SetScript("OnMouseUp", function(self) self:HighlightText() end)
+    copy.box, copy.text = box, text
+    paint()
+    return copy
 end
 
 ---------------------------------------------------------------------------------------------
@@ -507,20 +705,47 @@ end
 -- Small pieces
 ---------------------------------------------------------------------------------------------
 
--- Heading of a block of rows: gold title, a line fading out to the right.
+-- Heading of a block of rows: gold title. f:Fit(width, right) sets its width and keeps right
+-- free at its right end. A title too long for one line there wraps and the heading grows.
 function W.Section(parent, text)
     local f = CreateFrame("Frame", nil, parent)
     f:SetHeight(26)
     local title = W.Text(f, "GameFontNormal", 13, C.gold)
     title:SetPoint("BOTTOMLEFT", 8, 6)
     title:SetText(text)
-    local line = f:CreateTexture(nil, "ARTWORK")
-    line:SetTexture(Tex("fade"))
-    line:SetVertexColor(C.line[1], C.line[2], C.line[3], 0.8)
-    line:SetHeight(1)
-    line:SetPoint("LEFT", title, "RIGHT", 10, -1)
-    line:SetPoint("RIGHT", f, "RIGHT", -8, 0)
-    f.title, f.line = title, line
+    f.title = title
+
+    -- A chevron right of the title; a click on it or on the title calls onClick. f:SetFolded(on)
+    -- turns the chevron from down (shown) to right (hidden). Call it before Fit.
+    function f:MakeFoldable(onClick)
+        self.foldable = true
+        local chevron = self:CreateTexture(nil, "OVERLAY")
+        chevron:SetSize(12, 12)
+        chevron:SetTexture(Tex("chevron"))
+        chevron:SetPoint("LEFT", title, "RIGHT", 6, 0)
+        local hit = CreateFrame("Button", nil, self)
+        hit:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0)
+        hit:SetPoint("BOTTOMRIGHT", chevron, "BOTTOMRIGHT", 6, 0)
+        local function paint(bright)
+            local c = bright and C.chosenText or C.accent
+            chevron:SetVertexColor(c[1], c[2], c[3])
+        end
+        paint(false)
+        hit:SetScript("OnEnter", function() paint(true) end)
+        hit:SetScript("OnLeave", function() paint(false) end)
+        hit:SetScript("OnClick", onClick)
+        self.chevron, self.hit = chevron, hit
+    end
+    function f:SetFolded(on)
+        if self.chevron then self.chevron:SetRotation(on and math.pi / 2 or 0) end
+    end
+    function f:Fit(width, right)
+        self:SetWidth(width)
+        local room = width - 16 - (right or 0) - (self.foldable and 24 or 0)
+        if (title:GetStringWidth() or 0) <= room then return end
+        title:SetWidth(room)
+        self:SetHeight(26 + W.Extra(title))
+    end
     return f
 end
 

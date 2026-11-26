@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: AllExtensions: Iconless
+## Notes: A module without IconTexture.
+## Author: Tester
+## Version: 0.1
+## LoadOnDemand: 1
+## Dependencies: AllExtensions
+## X-AllExtensions-API: 1
+## X-AllExtensions-Module: iconless
+## X-AllExtensions-Name: Iconless
+
+Main.lua

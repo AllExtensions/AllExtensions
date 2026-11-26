@@ -243,7 +243,8 @@ function Texture:SetBlendMode(mode)
 end
 function Texture:SetDesaturated(on) self._desat = on and true or false end
 function Texture:IsDesaturated() return self._desat or false end
-function Texture:SetRotation(r) num(r, "SetRotation") end
+function Texture:SetRotation(r) num(r, "SetRotation") self._rot = r end
+function Texture:GetRotation() return self._rot or 0 end
 function Texture:AddMaskTexture() end
 function Texture:SetHorizTile() end
 function Texture:SetVertTile() end
@@ -278,17 +279,50 @@ end
 function FontString:SetJustifyV(j) if j ~= "TOP" and j ~= "MIDDLE" and j ~= "BOTTOM" then error("bad JustifyV " .. tostring(j), 2) end end
 function FontString:SetWordWrap(on) self._wrap = on and true or false touch() end
 function FontString:CanWordWrap() return self._wrap ~= false end
-function FontString:SetNonSpaceWrap() end
+function FontString:SetNonSpaceWrap(on) self._nonSpace = on and true or false touch() end
+function FontString:CanNonSpaceWrap() return self._nonSpace or false end
 function FontString:SetIndentedWordWrap() end
 function FontString:SetSpacing(s) num(s, "SetSpacing") end
-function FontString:SetMaxLines(n) num(n, "SetMaxLines") end
+function FontString:SetMaxLines(n) num(n, "SetMaxLines") self._maxLines = n touch() end
+function FontString:GetMaxLines() return self._maxLines or 0 end
 function FontString:SetShadowColor() end
 function FontString:SetShadowOffset() end
-local function plain(text) return (tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")) end
+-- The text as it is drawn: without the game's codes, and || as one |.
+local function plain(text)
+    return (tostring(text or ""):gsub("||", "\1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("\1", "|"))
+end
+-- Text widths, per character and per unit of font size: Georgia's, from " " to "~" and a few
+-- more. FONT_FACTOR widens them to the game's font. It was measured in a screenshot of the
+-- game: texts of sizes 10 to 22 were 0.93 to 1.16 times as wide as in Georgia.
+stub.FONT_FACTOR = 1.18
+local WIDTHS = {}
+do
+    local ascii = {
+        0.241, 0.331, 0.412, 0.643, 0.61, 0.817, 0.71, 0.215, 0.375, 0.375, 0.472, 0.643, 0.27, 0.374, 0.27, 0.469,
+        0.614, 0.43, 0.559, 0.552, 0.565, 0.528, 0.566, 0.502, 0.596, 0.566, 0.313, 0.313, 0.643, 0.643, 0.643, 0.479,
+        0.929, 0.671, 0.654, 0.642, 0.749, 0.653, 0.599, 0.725, 0.815, 0.39, 0.518, 0.694, 0.604, 0.927, 0.767, 0.744,
+        0.61, 0.744, 0.702, 0.561, 0.619, 0.756, 0.667, 0.976, 0.71, 0.615, 0.602, 0.375, 0.469, 0.375, 0.643, 0.643,
+        0.5, 0.504, 0.56, 0.454, 0.574, 0.483, 0.325, 0.509, 0.582, 0.293, 0.292, 0.536, 0.286, 0.881, 0.591, 0.539,
+        0.571, 0.56, 0.41, 0.432, 0.345, 0.575, 0.497, 0.737, 0.505, 0.492, 0.444, 0.43, 0.375, 0.43, 0.643,
+    }
+    for i, w in ipairs(ascii) do WIDTHS[string.char(31 + i)] = w end
+    WIDTHS["·"], WIDTHS["–"], WIDTHS["—"], WIDTHS["…"] = 0.279, 0.643, 0.857, 0.807
+end
+local CHAR = "[%z\1-\127\194-\244][\128-\191]*" -- one UTF-8 character
+
+-- The width of text in the game's font, as near as this stand-in knows it.
+function stub.GameWidth(text, size)
+    local w = 0
+    for ch in text:gmatch(CHAR) do w = w + (WIDTHS[ch] or 0.6) end
+    return w * size * stub.FONT_FACTOR
+end
+local function measure(text, size)
+    -- stub.Measure: other metrics, set by tests\render.py (the real font) and by the tests
+    if stub.Measure then return stub.Measure(text, size) end
+    return stub.GameWidth(text, size)
+end
 function FontString:GetUnboundedStringWidth()
-    -- stub.Measure: real font metrics, set by tests\render.py so its pictures match the layout
-    if stub.Measure then return stub.Measure(plain(self._text), self._fontSize or 12) end
-    return #plain(self._text) * (self._fontSize or 12) * 0.5
+    return measure(plain(self._text), self._fontSize or 12)
 end
 function FontString:GetStringWidth()
     local w = self:GetUnboundedStringWidth()
@@ -296,23 +330,59 @@ function FontString:GetStringWidth()
     return w
 end
 function FontString:GetWrappedWidth() return self:GetStringWidth() end
-function FontString:_linesFor(width)
-    local lines = 0
-    for part in (tostring(self._text or "") .. "\n"):gmatch("(.-)\n") do
-        local full = stub.Measure and stub.Measure(plain(part), self._fontSize or 12) or #plain(part) * (self._fontSize or 12) * 0.5
+-- Lines as the game breaks them: at a space, before a word that does not fit. A word wider
+-- than a line is broken between letters with SetNonSpaceWrap(true), otherwise cut off.
+-- Returns the number of lines and whether a word was cut off.
+function FontString:_layout(width)
+    local size, lines, cut = self._fontSize or 12, 0, false
+    if width and width > 0 then width = width + 0.01 end -- a text measured as a whole fits its own width
+    for part in (plain(self._text) .. "\n"):gmatch("(.-)\n") do
         if self._wrap == false or not width or width <= 0 then
             lines = lines + 1
         else
-            lines = lines + math.max(1, math.ceil(full / width))
+            local n, used, space = 1, 0, measure(" ", size)
+            for word in part:gmatch("%S+") do
+                local w = measure(word, size)
+                if used > 0 and used + space + w > width then n, used = n + 1, 0 end
+                if used == 0 and w > width then
+                    if self._nonSpace then
+                        local piece = ""
+                        for ch in word:gmatch(CHAR) do
+                            if piece ~= "" and measure(piece .. ch, size) > width then
+                                n, piece = n + 1, ch
+                            else
+                                piece = piece .. ch
+                            end
+                        end
+                        used = measure(piece, size)
+                    else
+                        cut, used = true, width
+                    end
+                else
+                    used = used + (used > 0 and space or 0) + w
+                end
+            end
+            lines = lines + n
         end
     end
-    return math.max(1, lines)
+    return math.max(1, lines), cut
+end
+function FontString:_linesFor(width)
+    local lines = self:_layout(width)
+    if self._maxLines and self._maxLines > 0 then lines = math.min(lines, self._maxLines) end
+    return lines
 end
 function FontString:GetNumLines() return self:_linesFor(self._w) end
 function FontString:GetStringHeight() return self:GetNumLines() * ((self._fontSize or 12) + 2) end
 function FontString:GetLineHeight() return (self._fontSize or 12) + 2 end
+-- Cut off: one line wider than its width, a word wider than a line, more lines than allowed or
+-- than its height holds.
 function FontString:IsTruncated()
-    return self._wrap == false and self._w ~= nil and self._w > 0 and self:GetUnboundedStringWidth() > self._w
+    local _, _, w = stub.Rect(self)
+    if self._wrap == false then return w > 0 and self:GetUnboundedStringWidth() > w + 0.01 end
+    local lines, cut = self:_layout(w)
+    if cut or (self._maxLines and self._maxLines > 0 and lines > self._maxLines) then return true end
+    return self._h ~= nil and self._h > 0 and lines * self:GetLineHeight() > self._h + 0.5
 end
 
 -- Frames -----------------------------------------------------------------------------------
@@ -463,18 +533,88 @@ end
 function ScrollFrame:SetHorizontalScroll() end
 function ScrollFrame:UpdateScrollChildRect() end
 
+-- Text boxes. One box at a time has the keyboard (stub.focus). As in the game, a box takes it
+-- when it is shown while its auto focus is on, which is the default.
 local EditBox = class(Frame)
-function EditBox:SetText(t) self._text = tostring(t or "") end
+function EditBox:SetText(t)
+    if t ~= nil and type(t) ~= "string" and type(t) ~= "number" then error("SetText: string expected, got " .. type(t), 2) end
+    t = tostring(t or "")
+    if t == (self._text or "") then return end
+    self._text, self._selection = t, nil
+    if self._scripts.OnTextChanged then self._scripts.OnTextChanged(self, false) end
+end
 function EditBox:GetText() return self._text or "" end
-function EditBox:SetAutoFocus() end
-function EditBox:ClearFocus() end
-function EditBox:SetFocus() end
-function EditBox:HighlightText() end
-function EditBox:SetFontObject() end
+function EditBox:SetAutoFocus(on) self._autoFocus = on and true or false end
+function EditBox:IsAutoFocus() return self._autoFocus ~= false end
+function EditBox:SetFocus()
+    if stub.focus == self then return end
+    local old = stub.focus
+    stub.focus = self
+    if old and old._scripts.OnEditFocusLost then old._scripts.OnEditFocusLost(old) end
+    if self._scripts.OnEditFocusGained then self._scripts.OnEditFocusGained(self) end
+end
+function EditBox:ClearFocus()
+    if stub.focus ~= self then return end
+    stub.focus = nil
+    if self._scripts.OnEditFocusLost then self._scripts.OnEditFocusLost(self) end
+end
+function EditBox:HasFocus() return stub.focus == self end
+function EditBox:_visibility(visible)
+    Frame._visibility(self, visible)
+    if visible and self:IsAutoFocus() then self:SetFocus() end
+end
+-- HighlightText() selects all, HighlightText(0, 0) nothing; stub.Selected(box) reads it.
+function EditBox:HighlightText(start, stop)
+    numOrNil(start, "HighlightText start") numOrNil(stop, "HighlightText stop")
+    self._selection = { start or 0, stop or -1 }
+end
+function stub.Selected(box)
+    local from, to = unpack(box._selection or { 0, 0 })
+    local text = box:GetText()
+    return text:sub(from + 1, to < 0 and #text or to)
+end
+function EditBox:SetFontObject(font)
+    if type(font) ~= "table" and type(font) ~= "string" then error("SetFontObject: font expected, got " .. type(font), 2) end
+    self._fontObject = font
+end
+EditBox.SetFont = FontString.SetFont
+function EditBox:GetFont()
+    if self._font then return self._font, self._fontSize, self._fontFlags end
+    local object = type(self._fontObject) == "string" and _G[self._fontObject] or self._fontObject
+    if object then return object:GetFont() end
+    return nil
+end
+EditBox.SetTextColor, EditBox.GetTextColor, EditBox.SetJustifyH = FontString.SetTextColor, FontString.GetTextColor, FontString.SetJustifyH
 function EditBox:SetMultiLine() end
-function EditBox:SetMaxLetters() end
-function EditBox:SetTextInsets() end
+function EditBox:SetMaxLetters(n) num(n, "SetMaxLetters") self._maxLetters = n end
+function EditBox:SetTextInsets(l, r, t, b)
+    num(l, "SetTextInsets left") num(r, "SetTextInsets right") num(t, "SetTextInsets top") num(b, "SetTextInsets bottom")
+    self._insets = { l, r, t, b }
+end
 function EditBox:SetCursorPosition() end
+
+-- The player types into the box that has the keyboard: its text becomes text.
+function stub.Type(box, text)
+    if stub.focus ~= box then error("Type: this box does not have the keyboard", 2) end
+    if box._maxLetters and box._maxLetters > 0 then text = text:sub(1, box._maxLetters) end
+    if text == box:GetText() then return end
+    box._text = text
+    if box._scripts.OnTextChanged then box._scripts.OnTextChanged(box, true) end
+end
+
+-- The Escape key: the box that has the keyboard gets it; otherwise every open window in
+-- UISpecialFrames closes, as the game's CloseSpecialWindows does.
+function stub.Escape()
+    local box = stub.focus
+    if box then
+        if box._scripts.OnEscapePressed then box._scripts.OnEscapePressed(box) end
+        return
+    end
+    for _, name in ipairs(UISpecialFrames) do
+        local frame = rawget(_G, name)
+        if frame and frame:IsShown() then frame:Hide() end
+    end
+end
 
 -- The shared tooltip: lines are real font strings named <Name>TextLeft<n> / TextRight<n>.
 local Tooltip = class(Frame)
@@ -706,7 +846,7 @@ function stub.AddonList()
     return list
 end
 
--- Puts one of the repository's extra folders (examples, test addons) into the AddOns folder.
+-- Puts one of the extra folders (the template's examples, test addons) into the AddOns folder.
 function stub.Install(name)
     if not stub.folders[name] then error("no such folder: " .. tostring(name), 2) end
     stub.folders[name].installed = true

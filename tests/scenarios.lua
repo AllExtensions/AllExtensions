@@ -25,6 +25,9 @@ end
 -- The core's private table (the global AllExtensions is only its public side).
 local function core() return S.private.AllExtensions end
 
+-- The status of an installed module or integration whose addon is not installed.
+local ADDON_MISSING = "Addon missing"
+
 -- Logs in. addons: other addons that are installed, name -> version. The game loads them
 -- during the login, after AllExtensions (it comes first in the alphabet).
 local function start(addons)
@@ -43,16 +46,20 @@ end
 
 local function window() return core().UI.Peek() end
 
-local function openTab(key)
-    window().tabs[key]:Click()
+local function openPage(key)
+    window().entries[key]:Click()
     local w = window()
-    eq(w.active, key, "tab " .. key .. " is the open one")
+    eq(w.active, key, "page " .. key .. " is the open one")
     return w.pages[key]
 end
 
-local function rowByLabel(page, label)
+-- unit: the id of the module or integration the row's feature belongs to, for a label that
+-- stands in two sections of one page.
+local function rowByLabel(page, label, unit)
     for _, row in ipairs(page.rows) do
-        if row.spec.label == label then return row end
+        if row.spec.label == label and (not unit or (row.spec.feature and row.spec.feature.unit.id == unit)) then
+            return row
+        end
     end
     error("no row labeled " .. label, 2)
 end
@@ -96,7 +103,7 @@ function Scenarios.fresh_install()
     eq(AE.modules.itemtree.state, "missing", "ItemTree module without ItemTree")
     eq(#AE.order, 4, "four modules, no leftovers")
     eq(AE.order[1].id .. " " .. AE.order[2].id .. " " .. AE.order[3].id .. " " .. AE.order[4].id,
-        "rxp almanac qol itemtree", "tabs in the order players know, then the others by name")
+        "rxp almanac qol itemtree", "modules in the order players know, then the others by name")
     eq(#AE.modules.rxp.features, 0, "a waiting module ran none of its code")
     check(not S.loaded.AllExtensions_RestedXP, "its folder is not even loaded")
     check(S.loaded.AllExtensions_QoL, "Quality of Life was loaded on demand")
@@ -110,24 +117,24 @@ function Scenarios.fresh_install()
     SlashCmdList.ALLEXTENSIONS("")
     local w = window()
     check(w.frame and w.frame:IsShown(), "/ae opens the window")
-    eq(w.active, "qol", "first open: the first running tab")
+    eq(w.active, "qol", "first open: the first running module")
     eq(UISpecialFrames[1], "AllExtensionsFrame", "Escape closes the window")
     for _, key in ipairs({ "rxp", "almanac", "qol", "settings" }) do
-        local page = openTab(key)
+        local page = openPage(key)
         check(page and page:IsShown(), "page " .. key .. " is shown")
         exercise(page, key)
     end
-    eq(#openTab("rxp").rows, 0, "RestedXP tab shows a notice instead of options")
+    eq(#openPage("rxp").rows, 0, "RestedXP page shows a notice instead of options")
 
     -- settings
-    local page = openTab("settings")
+    local page = openPage("settings")
     local size = rowByLabel(page, "Size")
     size.drop:Click()
     size.spec.set(110)
     AE:RefreshUI()
     eq(w.frame:GetScale(), 1.1, "size 110 % scales the window")
     eq(AllExtensionsDB.window.scale, 1.1, "size is saved")
-    rowByLabel(page, "Reset the window").button:Click()
+    rowByLabel(page, "Position and size").button:Click()
     eq(w.frame:GetScale(), 1, "reset: normal size")
     eq(AllExtensionsDB.window.scale, nil, "reset: nothing saved")
     rowByLabel(page, "Show minimap button").switch:Click()
@@ -148,13 +155,13 @@ function Scenarios.fresh_install()
     SlashCmdList.ALLEXTENSIONS("reset")
     eq(AllExtensionsDB.window.scale, nil, "/ae reset puts the window back")
     rowByLabel(page, "Hide modules for unloaded addons").switch:Click()
-    check(not w.tabs.rxp:IsShown() and not w.tabs.almanac:IsShown(), "tabs of missing addons hidden")
-    check(w.tabs.qol:IsShown() and w.tabs.settings:IsShown(), "the other tabs stay")
+    check(not w.entries.rxp:IsShown() and not w.entries.almanac:IsShown(), "sidebar entries of missing addons hidden")
+    check(w.entries.qol:IsShown() and w.entries.settings:IsShown(), "the other entries stay")
     rowByLabel(page, "Hide modules for unloaded addons").switch:Click()
-    check(w.tabs.rxp:IsShown(), "and back")
+    check(w.entries.rxp:IsShown(), "and back")
 
     -- a module's switch works at once, in both directions
-    page = openTab("qol")
+    page = openPage("qol")
     check(#page.rows > 0, "a running module shows its options")
     page.enable:Click()
     eq(AE.modules.qol.state, "off", "module turned off")
@@ -168,26 +175,26 @@ function Scenarios.fresh_install()
     -- minimap button
     local b = AllExtensionsMinimapButton
     b:GetScript("OnEnter")(b)
-    has(GameTooltip:Lines(), "RestedXP | Not installed", "minimap tooltip lists the tabs")
-    has(GameTooltip:Lines(), "Quality of Life | Running", "minimap tooltip, running tab")
+    has(GameTooltip:Lines(), "RestedXP | " .. ADDON_MISSING, "minimap tooltip lists the modules")
+    has(GameTooltip:Lines(), "Quality of Life | Running", "minimap tooltip, running module")
     b:GetScript("OnLeave")(b)
     b:Click("LeftButton")
     check(not w.frame:IsShown(), "minimap button closes the open window")
     b:Click("RightButton")
     check(w.frame:IsShown(), "right-click without a quick action opens it too")
     SlashCmdList.ALLEXTENSIONS("almanac")
-    eq(window().active, "almanac", "/ae almanac opens that tab")
+    eq(window().active, "almanac", "/ae almanac opens that module")
     SlashCmdList.ALLEXTENSIONS("quality of life")
-    eq(window().active, "qol", "/ae <tab name> works too")
+    eq(window().active, "qol", "/ae <module name> works too")
     SlashCmdList.ALLEXTENSIONS("Options")
-    eq(window().active, "settings", "/ae options opens the settings tab")
+    eq(window().active, "settings", "/ae options opens Settings")
     SlashCmdList.ALLEXTENSIONS("QualityOfLife")
-    eq(window().active, "qol", "/ae <tab name> as one word, in any case")
+    eq(window().active, "qol", "/ae <module name> as one word, in any case")
     SlashCmdList.ALLEXTENSIONS("titan")
-    eq(window().active, "qol", "/ae with a name that is no tab changes nothing")
+    eq(window().active, "qol", "/ae with a name that is no module changes nothing")
     check(w.frame:IsShown(), "and leaves the window open")
     eq(AE:Command("rxp focus"), false, "/ae rxp focus without RestedXP is no command")
-    eq(window().active, "rxp", "and opens the tab, which says why")
+    eq(window().active, "rxp", "and opens the module's page, which says why")
     SlashCmdList.ALLEXTENSIONS("qol")
     SlashCmdList.ALLEXTENSIONS("")
     check(not w.frame:IsShown(), "/ae closes the open window")
@@ -198,13 +205,800 @@ function Scenarios.fresh_install()
     noErrors("fresh install")
 end
 
+-- The sidebar: an entry for each module and one for Settings, at the left of the page.
+function Scenarios.sidebar()
+    local AE = start()
+    SlashCmdList.ALLEXTENSIONS("")
+    local w = window()
+    local side = AE.UI.Sidebar.Peek()
+    check(side.bar:IsShown(), "the window has the sidebar")
+    for _, key in ipairs({ "rxp", "almanac", "qol", "itemtree", "settings" }) do
+        check(w.entries[key] and w.entries[key]:IsShown(), "an entry for " .. key)
+    end
+    check(w.entries.rxp:GetTop() > w.entries.almanac:GetTop(), "the modules top down in their order")
+    check(w.entries.settings:GetTop() < w.entries.itemtree:GetBottom(), "Settings below them")
+    eq(side.scroll:GetVerticalScrollRange(), 0, "four modules fit without scrolling")
+    local fixed, content = side.fixed, w.pages.qol:GetParent()
+    check(fixed:IsShown() and side.browse:GetParent() == fixed and w.entries.settings:GetParent() == fixed,
+        "Browse modules and Settings stand in a panel of their own")
+    eq(side.bar:GetTop(), content:GetTop(), "the modules panel starts at the top of the page")
+    eq(fixed:GetBottom(), content:GetBottom(), "the panel of the fixed entries ends at the bottom of the page")
+    eq(side.bar:GetBottom() - fixed:GetTop(), AE.Theme.size.sidebarGap, "the gap between the panels is the gap to the page")
+    eq(fixed:GetHeight(), side.browse:GetHeight() + w.entries.settings:GetHeight() + 2 + 12, "it takes the height of its two entries")
+    check(side.browse:GetTop() < fixed:GetTop() and w.entries.settings:GetBottom() > fixed:GetBottom(), "both entries stand inside it")
+    check(side.browse:GetBottom() >= w.entries.settings:GetTop(), "Browse modules above Settings")
+    check(w.entries.itemtree:GetBottom() >= side.bar:GetBottom(), "the module entries stay in their own panel")
+    local page = w.pages.qol
+    check(page:GetLeft() > side.bar:GetRight() and page:GetRight() < w.frame:GetRight(),
+        "the page stands between the sidebar and the window's right edge")
+    eq(page:GetWidth(), page:GetParent().contentWidth, "the page is as wide as its rows expect")
+
+    local function tip(key)
+        local entry = w.entries[key]
+        entry:GetScript("OnEnter")(entry)
+        local text = GameTooltip:Lines()
+        entry:GetScript("OnLeave")(entry)
+        return text
+    end
+    has(tip("qol"), "Running", "a running module's entry says so")
+    has(tip("rxp"), "RestedXP Guides is not installed.", "the entry of a module without its addon says why")
+
+    openPage("rxp")
+    AllExtensionsDB.ui.onlyUsable = true
+    AE.UI.LayoutSidebar()
+    check(not w.entries.rxp:IsShown(), "hiding the open module's entry")
+    eq(window().active, "qol", "opens the first running module")
+    AllExtensionsDB.ui.onlyUsable = nil
+    AE.UI.LayoutSidebar()
+
+    eq(AE:Command("sidebar"), false, "/ae sidebar is no command")
+    noErrors("sidebar")
+end
+
+--@do-not-package@
+-- /ae sidebar demo: more entries than fit, to test the scrolling.
+function Scenarios.sidebar_demo()
+    local AE = start()
+    SlashCmdList.ALLEXTENSIONS("sidebar demo on")
+    local w = window()
+    check(w.frame and w.frame:IsShown(), "/ae sidebar demo on opens the closed window")
+    local side = AE.UI.Sidebar.Peek()
+    check(side.demo[1]:IsShown() and side.demo[#side.demo]:IsShown(), "with the demo entries")
+    check(side.scroll:GetVerticalScrollRange() > 0, "more entries than fit: the list scrolls")
+    local bottom, browseBottom = w.entries.settings:GetBottom(), side.browse:GetBottom()
+    side.scroll:GetScript("OnMouseWheel")(side.scroll, -1)
+    check(side.scroll:GetVerticalScroll() > 0, "the mouse wheel scrolls it")
+    eq(w.entries.settings:GetBottom(), bottom, "Settings stays where it is")
+    eq(side.browse:GetBottom(), browseBottom, "and so does Browse modules above it")
+    check(side.browse:GetTop() <= side.scroll:GetBottom(), "below the list, not over it")
+    side.browse:Click()
+    check(AE.UI.Browse.IsShown(), "it still opens its window")
+    AE.UI.Browse.Peek().frame:Hide()
+    side.demo[2]:Click()
+    check(side.overlay:IsShown(), "a demo entry shows a page of its own")
+    w.entries.qol:Click()
+    check(not side.overlay:IsShown(), "a module's entry closes it")
+    eq(window().active, "qol", "and opens the module")
+    side.demo[2]:Click()
+    w.entries.settings:Click()
+    check(not side.overlay:IsShown() and window().active == "settings", "so does Settings")
+    SlashCmdList.ALLEXTENSIONS("sidebar demo off")
+    check(not side.demo[1]:IsShown(), "/ae sidebar demo off takes them away")
+    eq(side.scroll:GetVerticalScrollRange(), 0, "and the list fits again")
+    noErrors("sidebar demo")
+end
+--@end-do-not-package@
+
+---------------------------------------------------------------------------------------------
+-- Browse modules
+---------------------------------------------------------------------------------------------
+
+local function browse() return core().UI.Browse.Peek() end
+local function listed() return table.concat(browse().listed, " ") end
+
+-- The player clicks into the search box and types: the box holds text.
+local function search(text)
+    local box = browse().search
+    box:SetFocus()
+    S.Type(box, text)
+end
+
+-- The word right of the light called name on a card, also in the frames inside it.
+local function lightWord(card, name)
+    for _, holder in ipairs({ card:GetChildren() }) do
+        local texts = {}
+        for _, region in ipairs({ holder:GetRegions() }) do
+            if region:GetObjectType() == "FontString" then texts[#texts + 1] = region end
+        end
+        if #texts == 2 and holder:IsShown() then
+            if texts[1]:GetText() == name then return texts[2]:GetText() end
+            if texts[2]:GetText() == name then return texts[1]:GetText() end
+        end
+        local inside = holder:IsShown() and lightWord(holder, name)
+        if inside then return inside end
+    end
+end
+
+-- Every text shown on a frame and in it.
+local function textsIn(frame, out)
+    out = out or {}
+    for _, region in ipairs({ frame:GetRegions() }) do
+        if region:GetObjectType() == "FontString" and region:IsShown() and region:GetText() then out[#out + 1] = region:GetText() end
+    end
+    for _, child in ipairs({ frame:GetChildren() }) do
+        if child:IsShown() then textsIn(child, out) end
+    end
+    return table.concat(out, " | ")
+end
+
+local function tipOf(widget)
+    widget:GetScript("OnEnter")(widget)
+    local text = GameTooltip:Lines()
+    widget:GetScript("OnLeave")(widget)
+    return text
+end
+
+-- Kit with a fork, its integration with a fork, Second; Other is installed, Almanac installed
+-- but turned off in the AddOns list, RestedXP Guides and ItemTree not installed.
+local function browseLogin()
+    for _, name in ipairs({ "AllExtensions_TestKit", "AllExtensions_TestKit_Fork", "AllExtensions_TestKit_Other",
+        "AllExtensions_TestKit_Other_Fork", "AllExtensions_TestSecond" }) do
+        S.Install(name)
+    end
+    S.installed.Almanac, S.disabled.Almanac = true, true
+    return start({ Other = "2.0" })
+end
+
+-- The sidebar entry, the window, the list and the search.
+function Scenarios.browse_window()
+    local AE = browseLogin()
+    SlashCmdList.ALLEXTENSIONS("")
+    local w, side = window(), AE.UI.Sidebar.Peek()
+    local entry = side.browse
+    check(entry and entry:IsShown(), "the sidebar has a Browse modules entry")
+    check(entry:GetParent() == side.fixed, "fixed: it is not in the scrolling list")
+    check(entry:GetBottom() >= w.entries.settings:GetTop(), "it stands above Settings")
+    check(entry:GetTop() <= side.scroll:GetBottom(), "and below the module list")
+    eq(w.entries.browse, nil, "it is no page of the main window")
+    has(tipOf(entry), "Open a separate window to search your installed modules and the catalog.", "its tooltip")
+
+    local active = w.active
+    entry:Click()
+    local b = browse()
+    check(b.frame and b.frame:IsShown(), "the entry opens the Browse modules window")
+    eq(b.frame:GetParent(), UIParent, "a window of its own")
+    check(w.frame:IsShown() and window().active == active, "the main window stays open on its page")
+    eq(b.frame:GetFrameStrata(), "DIALOG", "it stands above the main window (" .. w.frame:GetFrameStrata() .. ")")
+    check(not b.search:HasFocus() and not b.search:IsAutoFocus(), "the search box does not take the keyboard when it opens")
+    eq(AE:Command("browse"), false, "no /ae command for it")
+
+    local order = {}
+    for _, mod in ipairs(AE.order) do order[#order + 1] = mod.id end
+    eq(listed(), table.concat(order, " "), "one row per installed module, in the sidebar's order")
+    eq(b.chosen, order[1], "the first row is chosen")
+    check(b.cards[order[1]]:IsShown(), "and its card is shown")
+
+    -- search
+    local cases = {
+        { "QUALITY", "qol", "by name, not case sensitive" },
+        { "everyday", "qol", "by description" },
+        { "tester", "second kit", "by author" },
+        { "guides", "rxp", "by the name of the addon the module extends" },
+        { "questie", "rxp", "by an integration" },
+        { "bob", "kit", "by the author of an integration's second source" },
+        { "forker", "kit", "by the author of the module's second source" },
+        { "kit fork", "kit", "by the name of the second source" },
+        { "test kit", "kit", "several words: each must be found" },
+        { "  tester   second ", "second", "spaces around and between the words" },
+    }
+    for _, case in ipairs(cases) do
+        search(case[1])
+        eq(listed(), case[2], "search " .. case[3])
+    end
+    eq(browse().chosen, "second", "a chosen module that the search leaves out: the first one left is chosen")
+    search("zzz")
+    eq(listed(), "", "no match: no rows")
+    check(browse().empty:IsShown(), "one line instead")
+    eq(browse().empty:GetText(), "No matching modules", "which says so")
+    check(browse().blank:IsShown() and not browse().cards.second:IsShown(), "and no card")
+    S.Escape()
+    check(not browse().search:HasFocus() and b.frame:IsShown(), "Escape leaves the search box, the window stays")
+    b.search.clear:Click()
+    eq(listed(), table.concat(order, " "), "the clear button empties it: all modules")
+    eq(browse().chosen, "second", "the chosen one stays chosen")
+    check(not browse().empty:IsShown(), "and the line is gone")
+    search("forker")
+    b.frame:Hide()
+    check(not b.search:HasFocus(), "closing the window gives the keyboard back")
+    entry:Click()
+    eq(listed(), "kit", "the search stays for the session")
+    local saved = false
+    local function scan(t)
+        for _, v in pairs(t) do
+            if v == "forker" then saved = true elseif type(v) == "table" then scan(v) end
+        end
+    end
+    scan(AllExtensionsDB)
+    check(not saved, "but is not saved")
+
+    -- in combat: the box is ours, not the game's
+    S.combat = true
+    search("almanac")
+    eq(listed(), "rxp almanac", "typing works in combat")
+    S.combat = false
+
+    -- Escape: the box first, then the windows
+    S.Escape()
+    check(b.frame:IsShown(), "the first Escape only leaves the box")
+    S.Escape()
+    check(not b.frame:IsShown(), "the next one closes the window")
+    eq(UISpecialFrames[#UISpecialFrames], "AllExtensionsBrowseFrame", "as one of the game's special windows")
+    noErrors("browse window")
+end
+
+-- "Only for your addons", and that it is saved.
+function Scenarios.browse_only_my_addons()
+    local AE = browseLogin()
+    AE.UI.Browse.Open()
+    local only = browse().only
+    eq(only.spec.label, "Only for your addons", "the switch")
+    only:Refresh()
+    eq(only.switch:GetChecked(), false, "starts off")
+    only.switch:Click()
+    eq(listed(), "almanac qol second kit", "on: no RestedXP and ItemTree, whose addons are not installed")
+    eq(AE.modules.almanac.state, "inactive", "Almanac is listed: it is installed, though not loaded")
+    eq(AllExtensionsDB.ui.onlyMyAddons, true, "the choice is saved")
+    search("guides")
+    eq(listed(), "", "the search looks only in what the switch leaves")
+    check(browse().empty:IsShown(), "and says so")
+    only.switch:Click()
+    eq(listed(), "rxp", "off again: all modules")
+    eq(AllExtensionsDB.ui.onlyMyAddons, nil, "and nothing saved")
+    noErrors("browse only my addons")
+end
+
+function Scenarios.browse_saved_switch()
+    AllExtensionsDB = { version = 2, ui = { onlyMyAddons = true } }
+    local AE = start()
+    AE:Open()
+    window().entries.qol:Click()
+    AE.UI.Sidebar.Peek().browse:Click()
+    eq(browse().only.switch:GetChecked(), true, "the saved switch is on")
+    eq(listed(), "qol", "and filters: only the module that needs no addon")
+    noErrors("browse saved switch")
+end
+
+-- The card of the chosen module, and its button.
+function Scenarios.browse_card()
+    local AE = browseLogin()
+    AE.UI.Browse.Open()
+    local b = browse()
+    b.rows.kit:Click()
+    eq(browse().chosen, "kit", "a click on a row chooses it")
+    local card = b.cards.kit
+    check(card and card:IsShown(), "and shows its card")
+    check(not b.cards[AE.order[1].id]:IsShown(), "in place of the other one")
+    local text = textsIn(card)
+    for _, part in ipairs({ "Test Kit", "Running", "A module whose content each test decides.", "By Tester, version 0.1",
+        "SOURCES", "INTEGRATIONS", "Open module page" }) do
+        has(text, part, "the card")
+    end
+    check(not text:find("EXTENDS", 1, true), "no EXTENDS for a module that needs no addon")
+    eq(lightWord(card, "AllExtensions_TestKit"), "Selected", "its sources: the one chosen")
+    eq(lightWord(card, "AllExtensions_TestKit_Fork"), "Not selected", "and the other one")
+    eq(lightWord(card, "Other Addon · Ann"), "Loaded", "its integration, with its addon's state")
+    eq(lightWord(card, "AllExtensions_TestKit_Other"), "Selected", "the integration's sources under it")
+    eq(lightWord(card, "AllExtensions_TestKit_Other_Fork"), "Not selected", "both of them")
+    card.open:GetScript("OnEnter")(card.open)
+    check(not GameTooltip:IsOwned(card.open), "the button has no tooltip while it works")
+    card.open:GetScript("OnLeave")(card.open)
+
+    AE.Units.SetSource(AE.modules.kit, "AllExtensions_TestKit_Fork")
+    card = browse().cards.kit
+    eq(lightWord(card, "AllExtensions_TestKit_Fork"), "After reload", "the newly chosen source runs after a reload")
+    eq(lightWord(card, "AllExtensions_TestKit"), "Until reload", "the loaded one until then")
+    AE.Units.SetSource(AE.modules.kit, "AllExtensions_TestKit")
+
+    browse().rows.rxp:Click()
+    card = browse().cards.rxp
+    eq(lightWord(card, "RestedXP Guides"), "Not installed", "EXTENDS: the addon the module extends, with its state")
+    has(textsIn(card), "EXTENDS", "under its caption")
+    browse().rows.almanac:Click()
+    eq(lightWord(browse().cards.almanac, "Almanac"), "Not loaded", "an addon turned off in the AddOns list")
+
+    -- the button opens the module's page in the main window
+    browse().rows.kit:Click()
+    browse().cards.kit.open:Click()
+    check(window().frame and window().frame:IsShown(), "the button opens the main window")
+    eq(window().active, "kit", "on the module's page")
+    check(not browse().frame:IsShown(), "and closes Browse modules")
+
+    -- a module whose sidebar entry is hidden: the main window cannot show its page
+    AllExtensionsDB.ui.onlyUsable = true
+    AE.UI.LayoutSidebar()
+    AE.UI.Browse.Open()
+    browse().rows.rxp:Click()
+    local open = browse().cards.rxp.open
+    check(not open:IsEnabled(), "greyed out while Settings hides the module's entry")
+    has(tipOf(open), "turn off \"Hide modules for unloaded addons\" in Settings.", "and its tooltip says why")
+    open:Click()
+    check(browse().frame:IsShown() and window().active == "kit", "a click does nothing")
+    AllExtensionsDB.ui.onlyUsable = nil
+    AE:RefreshUI()
+    check(browse().cards.rxp.open:IsEnabled(), "usable again when the entry is back")
+    noErrors("browse card")
+end
+
+-- Browse modules follows the Size setting and Reset, can be moved, and keeps its place.
+function Scenarios.browse_size_and_place()
+    local AE = start()
+    AE:Open("settings")
+    AE.UI.Sidebar.Peek().browse:Click()
+    local frame = browse().frame
+    eq(frame:GetScale(), 1, "normal size")
+    eq(select(1, frame:GetPoint()), "CENTER", "first opened in the middle of the screen")
+    frame:GetScript("OnDragStop")(frame)
+    check(AllExtensionsDB.window.browseLeft ~= nil and AllExtensionsDB.window.browseTop ~= nil, "where it was dragged is saved")
+    rowByLabel(window().pages.settings, "Size").spec.set(110)
+    eq(frame:GetScale(), 1.1, "the Size setting scales it too")
+    rowByLabel(window().pages.settings, "Position and size").button:Click()
+    eq(frame:GetScale(), 1, "Reset: normal size")
+    eq(AllExtensionsDB.window.browseLeft, nil, "and the place is forgotten")
+    eq(select(1, frame:GetPoint()), "CENTER", "it is centered")
+    noErrors("browse size and place")
+end
+
+---------------------------------------------------------------------------------------------
+-- Browse modules: the catalog's modules that are not installed
+---------------------------------------------------------------------------------------------
+
+local CATALOG_TEXTS = {
+    status = "Status", date = "Catalog from %s", caption = "PROJECT LINK", whose = "For %s",
+    copy = "Click the link to select it. Copy with Ctrl+C (Cmd+C on Mac).",
+    restart = "Restart the game after installing. A reload won't find new addon folders.",
+    turnedOff = "If %s is turned off in the AddOns list, enable it and reload.",
+    showLink = "Click: show its link", showModuleLink = "Click: show the module's link",
+}
+local DEFAULT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+-- A catalog as tools\catalog.py writes it. With browseLogin Kit is installed, the others are
+-- not; the addon Other is installed, Zebra Addon is not.
+local function testCatalog()
+    return { format = 1, date = "2026-11-20", modules = {
+        {
+            id = "kit", folder = "AllExtensions_TestKit", name = "Test Kit", icon = "Interface\\Icons\\INV_Misc_Note_01",
+            desc = "A module whose content each test decides.", author = "Tester", version = "0.1",
+            link = "https://github.com/tester/AllExtensions_TestKit",
+            integrations = {
+                { id = "other", name = "AllExtensions: Test kit for Other", folder = "AllExtensions_TestKit_Other",
+                  author = "Ann", addon = "Other", addonTitle = "Other Addon", link = "https://github.com/tester/AllExtensions_TestKit" },
+                { id = "extra", name = "AllExtensions: Test kit for Extra", folder = "AllExtensions_TestKit_Extra",
+                  author = "Dee", addon = "Extra", addonTitle = "Extra Addon", link = "https://github.com/dee/AllExtensions_TestKit_Extra" },
+            },
+            sources = {
+                { folder = "AllExtensions_TestKit_Fork", author = "Forker", link = "https://github.com/forker/AllExtensions_TestKit_Fork" },
+                { folder = "AllExtensions_TestKit_Plus", author = "Pat", link = "https://www.curseforge.com/projects/77" },
+                { folder = "AllExtensions_TestKit_Same", author = "Sam", link = "https://github.com/tester/AllExtensions_TestKit" },
+            },
+            more = { "AllExtensions: Test kit for Other", "Ann", "Other Addon", "Other", "AllExtensions: Test kit for Extra",
+                "Dee", "Extra Addon", "Extra", "Forker", "Pat", "Sam" },
+        },
+        {
+            id = "zebra", folder = "AllExtensions_Zebra", name = "Zebra Notes", icon = "Interface\\Icons\\INV_Misc_Note_02",
+            desc = "Notes about zebras.", author = "Zed", version = "3.1", addon = "ZebraAddon", addonTitle = "Zebra Addon",
+            link = "https://www.curseforge.com/projects/4242", integrations = {}, sources = {}, more = { "Zebra Addon", "ZebraAddon" },
+        },
+        {
+            id = "apple", folder = "AllExtensions_Apple", name = "apple tools", desc = "Tools for apples.", author = "Ann",
+            link = "https://github.com/ann/AllExtensions_Apple",
+            integrations = {
+                { id = "other", name = "AllExtensions: Apple for Other", folder = "AllExtensions_Apple_Other", author = "Bob",
+                  addon = "Other", addonTitle = "Other Addon", link = "https://github.com/bob/AllExtensions_Apple_Other" },
+            },
+            sources = { { folder = "AllExtensions_Apple_Fork", author = "Wren", link = "https://github.com/wren/AllExtensions_Apple_Fork" } },
+            more = { "AllExtensions: Apple for Other", "Bob", "Other Addon", "Other", "Wren" },
+        },
+        {
+            id = "mango", folder = "AllExtensions_Mango", name = "Mango", icon = "Interface\\AddOns\\AllExtensions_Mango\\icon",
+            desc = "Mangoes for Other.", author = "Mo", version = "1.0", addon = "Other", addonTitle = "Other Addon",
+            link = "https://github.com/mo/AllExtensions_Mango", integrations = {}, sources = {}, more = {},
+        },
+        {
+            id = "evil", folder = "AllExtensions_Evil", name = "Evil |cffff0000Red",
+            desc = "Line one\nline two |TInterface\\Icons\\x:999|t and |Hurl|h", author = "|Hurl|hMallory",
+            link = "https://github.com/mallory/AllExtensions_Evil", integrations = {}, sources = {}, more = {},
+        },
+    } }
+end
+
+local INSTALLED = "rxp almanac qol itemtree second kit"
+
+-- The player opens the dropdown and clicks one of its choices.
+local function pick(drop, key)
+    drop:Click()
+    for _, f in ipairs(S.frames) do
+        local menu = f:GetParent()
+        if f.key == key and f:IsShown() and menu and menu:IsShown() and menu:GetFrameStrata() == "FULLSCREEN_DIALOG" then
+            f:Click()
+            return
+        end
+    end
+    error("no menu choice " .. tostring(key), 2)
+end
+
+-- The labels of the open menu, top down.
+local function menuLabels()
+    local labels = {}
+    for _, f in ipairs(S.frames) do
+        local menu = f:GetParent()
+        if f.key ~= nil and f:IsShown() and menu and menu:IsShown() and menu:GetFrameStrata() == "FULLSCREEN_DIALOG" then
+            labels[#labels + 1] = f.text:GetText()
+        end
+    end
+    return table.concat(labels, ", ")
+end
+
+-- The list: the order, the status words, the Status dropdown, the switch, the search, the
+-- date, and text from other people's repositories.
+function Scenarios.browse_catalog_list()
+    local AE = browseLogin()
+    AE.Catalog = testCatalog()
+    AE.UI.Browse.Open()
+    local b = browse()
+    eq(listed(), INSTALLED .. " apple evil mango zebra", "installed modules first, then the catalog's other modules by name")
+    eq(b.rows.zebra.state:GetText(), "Not installed", "a module of the catalog that is not installed")
+    eq(b.rows.itemtree.state:GetText(), ADDON_MISSING, "an installed module whose addon is missing has a word of its own")
+    eq(b.rows.almanac.state:GetText(), "Not loaded", "an installed module whose addon is turned off")
+    eq(b.rows.kit.state:GetText(), "Running", "the catalog's entry of an installed module adds no row")
+    eq(b.rows.zebra.icon:GetTexture(), "Interface\\Icons\\INV_Misc_Note_02", "a game icon from the catalog")
+    eq(b.rows.apple.icon:GetTexture(), DEFAULT_ICON, "no icon: the default one")
+    eq(b.rows.mango.icon:GetTexture(), DEFAULT_ICON, "a picture file of the module: the default one")
+
+    -- the Status dropdown
+    check(b.statusDrop:IsShown() and b.statusText:IsShown(), "the Status dropdown is offered")
+    eq(b.statusText:GetText(), CATALOG_TEXTS.status, "with its label")
+    eq(b.statusDrop.label:GetText(), "All", "it starts on All")
+    b.statusDrop:Click()
+    eq(menuLabels(), "All, Installed, Not installed", "its choices")
+    b.statusDrop:Click()
+    pick(b.statusDrop, "installed")
+    eq(listed(), INSTALLED, "Installed: every installed module, whatever its state")
+    pick(b.statusDrop, "missing")
+    eq(listed(), "apple evil mango zebra", "Not installed: the catalog's other modules")
+    b.frame:Hide()
+    AE.UI.Browse.Open()
+    eq(listed(), "apple evil mango zebra", "the choice lasts for the session")
+    eq(browse().statusDrop.label:GetText(), "Not installed", "and the dropdown shows it")
+    local saved = false
+    local function scan(t)
+        for _, v in pairs(t) do
+            if v == "missing" then saved = true elseif type(v) == "table" then scan(v) end
+        end
+    end
+    scan(AllExtensionsDB)
+    check(not saved, "but is not saved")
+    pick(b.statusDrop, "all")
+
+    -- Only for your addons
+    b.only.switch:Click()
+    eq(listed(), "almanac qol second kit apple evil mango", "Only for your addons: a catalog module that needs no addon, or one the game finds")
+    b.only.switch:Click()
+
+    -- the search looks in the catalog's texts too
+    local cases = {
+        { "wren", "apple", "by the author of another source" },
+        { "apple_fork", "apple", "by the folder of another source" },
+        { "apple for other", "apple", "by the name of an integration" },
+        { "dee", "kit", "an installed module, by the catalog's texts" },
+        { "testkit_plus", "kit", "an installed module, by a folder of the catalog" },
+        { "testkit_fork", "kit", "an installed module, by the folder of its second source" },
+        { "zebra addon", "zebra", "by the addon a catalog module extends" },
+        { "|hurl|h", "evil", "the text as written" },
+        { "line two", "evil", "across a line break" },
+    }
+    for _, case in ipairs(cases) do
+        search(case[1])
+        eq(listed(), case[2], "search " .. case[3])
+    end
+    b.search.clear:Click()
+
+    -- the date of the copy
+    check(b.date:IsShown(), "the window shows the date of the catalog's copy")
+    eq(b.date:GetText(), CATALOG_TEXTS.date:format("2026-11-20"), "the date")
+
+    -- text from other people's repositories is shown as written
+    has(textsIn(b.rows.evil), "Evil ||cffff0000Red", "a color code is not a color")
+    has(textsIn(b.rows.evil), "Line one line two ||TInterface\\Icons\\x:999||t and ||Hurl||h", "no icon, no link, one line")
+    noErrors("browse catalog list")
+end
+
+-- The details of a module that is not installed: what the catalog says, and its link.
+function Scenarios.browse_catalog_details()
+    local AE = browseLogin()
+    AE.Catalog = testCatalog()
+    AE.UI.Browse.Open()
+    browse().rows.zebra:Click()
+    local card = browse().cards.zebra
+    check(card and card:IsShown(), "a click on the row shows its details")
+    local text = textsIn(card)
+    for _, part in ipairs({ "Zebra Notes", "Not installed", "Notes about zebras.", "By Zed, version 3.1", "EXTENDS",
+        CATALOG_TEXTS.caption, CATALOG_TEXTS.whose:format("Zebra Notes"), CATALOG_TEXTS.copy, CATALOG_TEXTS.restart }) do
+        has(text, part, "the details")
+    end
+    check(card.open == nil and not text:find("Open module page", 1, true), "no Open module page")
+    eq(card.icon:GetTexture(), "Interface\\Icons\\INV_Misc_Note_02", "its game icon")
+    eq(lightWord(card, "Zebra Addon"), "Not installed", "EXTENDS: the addon, as the game reports it")
+
+    -- the link box
+    local box, link = card.box, "https://www.curseforge.com/projects/4242"
+    eq(box:GetText(), link, "a CurseForge link, as the catalog has it")
+    check(not box:HasFocus(), "the box does not take the keyboard by itself")
+    box:SetFocus()
+    eq(S.Selected(box), link, "a click selects the whole link")
+    box:GetScript("OnMouseUp")(box)
+    eq(S.Selected(box), link, "also after the click placed the cursor")
+    S.Type(box, "something else")
+    eq(box:GetText(), link, "the player cannot change it")
+    eq(S.Selected(box), link, "and it stays selected")
+    S.Escape()
+    check(not box:HasFocus() and browse().frame:IsShown(), "Escape gives the keyboard back")
+    eq(S.Selected(box), "", "and nothing is selected")
+    box:SetFocus()
+    browse().frame:Hide()
+    check(not box:HasFocus(), "closing the window gives it back too")
+    AE.UI.Browse.Open()
+
+    -- SOURCES and INTEGRATIONS from the catalog; a line with a link of its own
+    browse().rows.apple:Click()
+    card = browse().cards.apple
+    eq(card.icon:GetTexture(), DEFAULT_ICON, "without an icon: the default one")
+    eq(card.box:GetText(), "https://github.com/ann/AllExtensions_Apple", "a repository link")
+    eq(card.whose:GetText(), CATALOG_TEXTS.whose:format("apple tools"), "the box says whose link it is")
+    eq(lightWord(card, "AllExtensions_Apple"), "Not installed", "SOURCES: its own folder")
+    eq(lightWord(card, "AllExtensions_Apple_Fork"), "Not installed", "and the other one")
+    eq(lightWord(card, "Other Addon · Bob"), "Not installed", "INTEGRATIONS: named as an installed one would be")
+    eq(card.links.AllExtensions_Apple, nil, "a line with the module's own link offers no link")
+    local fork = card.links.AllExtensions_Apple_Fork
+    has(tipOf(fork), CATALOG_TEXTS.showLink, "a line with a link of its own says what a click does")
+    fork:Click()
+    eq(card.box:GetText(), "https://github.com/wren/AllExtensions_Apple_Fork", "a click puts its link into the box")
+    eq(card.whose:GetText(), CATALOG_TEXTS.whose:format("AllExtensions_Apple_Fork"), "and the box says whose it is")
+    has(tipOf(fork), CATALOG_TEXTS.showModuleLink, "clicked again it shows the module's link")
+    fork:Click()
+    eq(card.box:GetText(), "https://github.com/ann/AllExtensions_Apple", "and does")
+    card.links["Other Addon · Bob"]:Click()
+    eq(card.box:GetText(), "https://github.com/bob/AllExtensions_Apple_Other", "an integration from another repository")
+
+    browse().rows.mango:Click()
+    eq(browse().cards.mango.icon:GetTexture(), DEFAULT_ICON, "a picture file of the module is not shown")
+    eq(lightWord(browse().cards.mango, "Other Addon"), "Loaded", "EXTENDS: an addon the game has")
+
+    -- text from other people's repositories
+    browse().rows.evil:Click()
+    text = textsIn(browse().cards.evil)
+    has(text, "Evil ||cffff0000Red", "the name as written")
+    has(text, "Line one line two ||TInterface\\Icons\\x:999||t and ||Hurl||h", "the description as written")
+    has(text, "By ||Hurl||hMallory", "the author as written")
+
+    -- a name too long for one line in the head: it wraps, and what is under it moves down
+    browse().rows.zebra:Click()
+    local top = browse().cards.zebra.view:GetTop()
+    AE.Catalog.modules[2].name = "Zebra Notes With A Name Far Too Long For The Head Of The Details"
+    AE.Catalog = { format = 1, date = "2026-11-20", modules = AE.Catalog.modules }
+    AE:RefreshUI()
+    browse().rows.zebra:Click()
+    card = browse().cards.zebra
+    eq(card.name:GetText(), "Zebra Notes With A Name Far Too Long For The Head Of The Details", "the whole name")
+    check(card.name:GetNumLines() > 1 and not card.name:IsTruncated(), "on more than one line, nothing cut off")
+    check(card.state:GetTop() <= card.name:GetBottom(), "the status stays under it")
+    check(card.view:GetTop() < top, "and the details under the head move down")
+    local row = browse().rows.zebra
+    has(textsIn(row), "Zebra Notes With A Name Far Too Long For The Head Of The Details", "the list shows the whole name too")
+    check(row:GetHeight() > core().Theme.size.browseRowH, "and its row grows")
+    noErrors("browse catalog details")
+end
+
+-- An installed module: the catalog adds its integrations and folders that are not installed.
+function Scenarios.browse_catalog_installed()
+    local AE = browseLogin()
+    AE.Catalog = testCatalog()
+    AE.UI.Browse.Open()
+    browse().rows.kit:Click()
+    local card = browse().cards.kit
+    eq(lightWord(card, "AllExtensions_TestKit"), "Selected", "its own folders as before")
+    eq(lightWord(card, "AllExtensions_TestKit_Plus"), "Not installed", "SOURCES: a folder of the catalog that is not installed")
+    eq(lightWord(card, "AllExtensions_TestKit_Same"), "Not installed", "another one")
+    eq(lightWord(card, "Other Addon · Ann"), "Loaded", "INTEGRATIONS: the installed one")
+    eq(lightWord(card, "Extra Addon · Dee"), "Not installed", "and the catalog's one that is not installed")
+    local _, twice = textsIn(card):gsub("Other Addon · Ann", "")
+    eq(twice, 1, "an integration that is installed is not added again")
+    eq(card.links.AllExtensions_TestKit_Same, nil, "a line with the module's link offers none of its own")
+    eq(card.box:GetText(), "https://www.curseforge.com/projects/77", "the link box shows the first link of its own")
+    eq(card.whose:GetText(), CATALOG_TEXTS.whose:format("AllExtensions_TestKit_Plus"), "and whose it is")
+    has(textsIn(card), CATALOG_TEXTS.restart, "with the restart note")
+    check(card.open:IsShown(), "Open module page stays")
+    eq(tipOf(card.links.AllExtensions_TestKit_Plus), "AllExtensions_TestKit_Plus", "the line whose link is shown: no hint, a click changes nothing")
+    local extra = card.links["Extra Addon · Dee"]
+    has(tipOf(extra), CATALOG_TEXTS.showLink, "another line says what a click does")
+    extra:Click()
+    eq(card.box:GetText(), "https://github.com/dee/AllExtensions_TestKit_Extra", "a click on another line shows its link")
+    eq(tipOf(extra), "Extra Addon · Dee", "an installed module has no link of its own to go back to")
+    extra:Click()
+    eq(card.box:GetText(), "https://github.com/dee/AllExtensions_TestKit_Extra", "so the line's link stays")
+    browse().rows.second:Click()
+    eq(browse().cards.second.box, nil, "a module without such a line has no link box")
+
+    -- the catalog is gone: the details are built again
+    AE.Catalog = { format = 1, date = "2026-11-21", modules = {} }
+    AE:RefreshUI()
+    browse().rows.kit:Click()
+    card = browse().cards.kit
+    check(card.box == nil and lightWord(card, "AllExtensions_TestKit_Plus") == nil, "without the catalog its lines are gone")
+    noErrors("browse catalog installed")
+end
+
+-- No catalog: no rows from it, no dropdown and no date.
+function Scenarios.browse_catalog_none()
+    local AE = browseLogin()
+    AE.UI.Browse.Open()
+    local b = browse()
+    eq(AE.Catalog.format, 1, "the data file is loaded")
+    eq(#AE.Catalog.modules, 0, "and is empty for now")
+    eq(listed(), INSTALLED, "the installed modules")
+    check(not b.statusDrop:IsShown() and not b.statusText:IsShown(), "no Status dropdown")
+    check(not b.date:IsShown(), "and no date")
+
+    local unknown = testCatalog()
+    unknown.format = 2
+    AE.Catalog = unknown
+    AE:RefreshUI()
+    eq(listed(), INSTALLED, "a format this version does not read: no catalog")
+    check(not b.statusDrop:IsShown() and not b.date:IsShown(), "no dropdown, no date")
+    AE.Catalog = nil
+    AE:RefreshUI()
+    eq(listed(), INSTALLED, "no data at all")
+
+    AE.Catalog = { format = 1, date = "2026-11-20", modules = { testCatalog().modules[1] } }
+    AE:RefreshUI()
+    check(not b.statusDrop:IsShown(), "every module of the catalog is installed: no dropdown, its choice would change nothing")
+    check(b.date:IsShown(), "the date still")
+
+    AE.Catalog = testCatalog()
+    AE:RefreshUI()
+    pick(b.statusDrop, "missing")
+    AE.Catalog = { format = 1, date = "2026-11-20", modules = {} }
+    AE:RefreshUI()
+    eq(listed(), INSTALLED, "the dropdown goes away and its choice with it")
+    AE.Catalog = testCatalog()
+    AE:RefreshUI()
+    eq(b.statusDrop.label:GetText(), "All", "back on All")
+    noErrors("browse catalog none")
+end
+
+-- A module folder the game finds but that is turned off in the AddOns list.
+function Scenarios.browse_catalog_turned_off()
+    S.Install("AllExtensions_TestSecond")
+    S.disabled.AllExtensions_TestSecond = true
+    local AE = start()
+    eq(AE.modules.second, nil, "the core does not offer it")
+    AE.Catalog = { format = 1, date = "2026-11-20", modules = {
+        { id = "second", folder = "AllExtensions_TestSecond", name = "Second", desc = "A second module for the tests.",
+          link = "https://github.com/tester/AllExtensions_TestSecond", integrations = {}, sources = {}, more = {} },
+        testCatalog().modules[2],
+    } }
+    AE.UI.Browse.Open()
+    local b = browse()
+    eq(b.rows.second.state:GetText(), "Not loaded", "installed, though it does not run")
+    pick(b.statusDrop, "installed")
+    eq(listed(), "rxp almanac qol itemtree second", "it counts as installed")
+    b.rows.second:Click()
+    local card = browse().cards.second
+    has(textsIn(card), CATALOG_TEXTS.turnedOff:format("AllExtensions_TestSecond"), "its details say what to do")
+    eq(card.box, nil, "and offer no link to install it")
+    noErrors("browse catalog turned off")
+end
+
+-- An installed module or integration whose addon is missing has one word, everywhere.
+function Scenarios.addon_missing_word()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    local AE = start()
+    AE:Open("rxp")
+    has(textsIn(window().pages.rxp), ADDON_MISSING, "the module's page")
+    local settings = openPage("settings")
+    eq(lightWord(settings, "RestedXP"), ADDON_MISSING, "the Settings page")
+    eq(rowByLabel(settings, "Hide modules for unloaded addons").spec.desc,
+        "Hides modules marked \"" .. ADDON_MISSING .. "\" or \"Not loaded\" from the sidebar.", "the switch that hides them")
+    has(tipOf(AllExtensionsMinimapButton), "RestedXP | " .. ADDON_MISSING, "the minimap button")
+    has(tipOf(window().entries.rxp), "RestedXP Guides is not installed.", "the sidebar entry says which addon")
+    eq(lightWord(openPage("kit"), "Other Addon · Ann"), ADDON_MISSING, "an integration whose addon is missing")
+    AE.UI.Browse.Open()
+    eq(browse().rows.rxp.state:GetText(), ADDON_MISSING, "a row of Browse modules")
+    browse().rows.rxp:Click()
+    eq(browse().cards.rxp.state:GetText(), ADDON_MISSING, "its details")
+    eq(lightWord(browse().cards.rxp, "RestedXP Guides"), "Not installed", "EXTENDS: the addon itself is not installed")
+    browse().rows.kit:Click()
+    eq(lightWord(browse().cards.kit, "Other Addon · Ann"), ADDON_MISSING, "the integration in the details")
+    noErrors("addon missing word")
+end
+
+--@do-not-package@
+-- /ae browse demo: demo modules in place of the catalog.
+function Scenarios.browse_demo()
+    local AE = start()
+    SlashCmdList.ALLEXTENSIONS("browse demo")
+    check(AE.UI.Browse.IsShown(), "/ae browse demo opens Browse modules")
+    local b = browse()
+    local others = 0
+    for _, key in ipairs(b.listed) do
+        if not AE.modules[key] then others = others + 1 end
+    end
+    eq(others, 11, "with the demo modules that are not installed")
+    check(b.statusDrop:IsShown() and b.date:IsShown(), "the dropdown and the date")
+    for _, key in ipairs(b.listed) do b.rows[key]:Click() end
+    check(browse().cards.qol.box ~= nil, "Quality of Life is in the demo too: its details get the added lines")
+    AE:Open("settings")
+    has(textsIn(window().pages.settings), "/ae browse demo", "the Settings card lists the command")
+    SlashCmdList.ALLEXTENSIONS("browse demo")
+    eq(listed(), "rxp almanac qol itemtree", "a second call turns the demo off")
+    check(not browse().statusDrop:IsShown(), "and the dropdown goes")
+    noErrors("browse demo")
+end
+--@end-do-not-package@
+
+-- Both windows always fit the screen. A saved size that does not fit is used smaller, and kept.
+function Scenarios.windows_fit_screen()
+    UIParent:SetSize(1365, 768) -- 16:9 at the game's usual UI scale
+    AllExtensionsDB = { version = 2, window = { scale = 1.3 } }
+    local AE = start()
+    AE:Open("settings")
+    local w = window()
+    eq(w.frame:GetScale(), 1.2, "130 % does not fit: the window uses 120 %")
+    check(w.frame:GetWidth() * 1.2 <= 1365 and w.frame:GetHeight() * 1.2 <= 768, "which fits")
+    eq(AllExtensionsDB.window.scale, 1.3, "the saved size stays")
+    local keys = {}
+    for _, option in ipairs(AE.UI.SizeChoices()) do keys[#keys + 1] = option.key end
+    eq(table.concat(keys, " "), "70 80 90 100 110 120", "the Size dropdown offers no size the screen cuts down")
+    local size = rowByLabel(w.pages.settings, "Size")
+    eq(size.drop.label:GetText(), "120 %", "and shows the size in use")
+    has(tipOf(size), "only sizes that fit", "its tooltip says why 130 % is missing")
+    AE.UI.Sidebar.Peek().browse:Click()
+    eq(browse().frame:GetScale(), 1.2, "Browse modules uses the same size")
+
+    -- a smaller screen while the windows are open: the limit is no step of the list
+    UIParent:SetSize(1250, 700)
+    S.Fire("DISPLAY_SIZE_CHANGED")
+    eq(w.frame:GetScale(), 1.09, "both windows shrink at once")
+    eq(browse().frame:GetScale(), 1.09, "Browse modules too")
+    keys = {}
+    for _, option in ipairs(AE.UI.SizeChoices()) do keys[#keys + 1] = option.key end
+    eq(table.concat(keys, " "), "70 80 90 100 109", "the largest size that fits is the last choice")
+    eq(size.drop.label:GetText(), "109 %", "the dropdown follows")
+    size.spec.set(109)
+    eq(AllExtensionsDB.window.scale, 1.09, "it can be chosen")
+
+    -- a large screen: the saved size counts again
+    AllExtensionsDB.window.scale = 1.3
+    UIParent:SetSize(1920, 1080)
+    S.Fire("UI_SCALE_CHANGED")
+    eq(w.frame:GetScale(), 1.3, "on a screen where it fits, the saved size is used")
+    eq(#AE.UI.SizeChoices(), 7, "with every choice")
+    rowByLabel(w.pages.settings, "Position and size").button:Click()
+    eq(w.frame:GetScale(), 1, "Reset: 100 %")
+    UIParent:SetSize(1000, 600)
+    S.Fire("DISPLAY_SIZE_CHANGED")
+    rowByLabel(window().pages.settings, "Position and size").button:Click()
+    eq(w.frame:GetScale(), 0.9, "Reset on a screen too small for 100 %: the limit")
+    noErrors("windows fit screen")
+end
+
 -- Saved settings from an earlier session are used; a module that is off is not loaded.
 function Scenarios.saved_settings()
     S.cvars.GamePadEnable = "1"
     AllExtensionsDB = {
         version = 2,
         window = { scale = 1.2, left = 300, top = 700 },
-        ui = { lastTab = "qol" },
+        ui = { lastTab = "qol", sidebar = true }, -- sidebar: left by a test version, no longer read
         modules = { qol = { enabled = false, features = { ["no-gamepad"] = true } } },
     }
     local AE = start()
@@ -214,7 +1008,7 @@ function Scenarios.saved_settings()
     AE:Open()
     local w = window()
     eq(w.frame:GetScale(), 1.2, "saved size")
-    eq(w.active, "qol", "opens on the tab used last")
+    eq(w.active, "qol", "opens on the module used last")
     eq(#w.pages.qol.rows, 0, "off: notice instead of options")
     w.pages.qol.enable:Click()
     eq(AE.modules.qol.state, "active", "turning it on loads and starts it, without a reload")
@@ -509,7 +1303,7 @@ function Scenarios.group_finder_loot()
     rowByLabel(page, "Armor icon next to the leader").switch:Click()
     S.Update(0.3)
     check(badge(rows[1]):IsShown(), "icons on again")
-    rowByLabel(page, "Loot competition in the Group Finder").switch:Click()
+    rowByLabel(page, "Show loot competition in the Group Finder").switch:Click()
     check(not badge(rows[1]):IsShown(), "everything off: hidden at once")
     check(not rowByLabel(page, "Armor icon next to the leader").switch:IsEnabled(), "what is indented under it is greyed out")
     eq(rowByLabel(page, "Armor icon next to the leader").switch:GetChecked(), true, "and keeps its own state")
@@ -519,7 +1313,7 @@ function Scenarios.group_finder_loot()
     S.Fire("LFG_LIST_SEARCH_RESULT_UPDATED", 1)
     S.Update(0.3)
     check(not badge(rows[1]):IsShown(), "off: events and the timer no longer reach it")
-    rowByLabel(page, "Loot competition in the Group Finder").switch:Click()
+    rowByLabel(page, "Show loot competition in the Group Finder").switch:Click()
     S.Update(0.3)
     check(badge(rows[1]):IsShown(), "on again: the icons are back")
     check(AllExtensionsGroupLootBox:IsShown(), "and so is the box")
@@ -776,6 +1570,324 @@ function Scenarios.rows_from_declarations()
     noErrors("rows from declarations")
 end
 
+-- The box of a section stands at least 8 below the lowest part of its heading (text and
+-- switch), and a heading is farther from the box above it than from its own.
+local function checkHeadings(page, what)
+    local boxes = {}
+    for _, m in ipairs(page.marks) do boxes[#boxes + 1] = m.box end
+    local heads = {}
+    for _, f in ipairs({ page.scroll.child:GetChildren() }) do
+        if f.title then heads[#heads + 1] = f end
+    end
+    table.sort(heads, function(a, b) return a:GetTop() > b:GetTop() end)
+    for i, head in ipairs(heads) do
+        local lowest = head.title:GetBottom()
+        for _, part in ipairs({ head:GetChildren() }) do
+            if part:IsShown() and part:GetObjectType() == "Button" and part ~= head.hit then
+                lowest = math.min(lowest, part:GetBottom())
+            end
+        end
+        local own
+        for _, box in ipairs(boxes) do
+            if box:GetTop() <= head:GetBottom() + 1 and (not own or box:GetTop() > own:GetTop()) then own = box end
+        end
+        if own then
+            check(lowest - own:GetTop() >= 8, what .. ": the box starts 8 below the heading's lowest part: " .. (lowest - own:GetTop()))
+            for _, above in ipairs(boxes) do
+                if above:GetBottom() >= head:GetTop() and above:GetBottom() <= head:GetTop() + 40 and i > 1 then
+                    check(above:GetBottom() - head:GetTop() > head:GetBottom() - own:GetTop(),
+                        what .. ": more room above a heading than under it")
+                end
+            end
+        end
+    end
+end
+
+-- A section is one box; a hairline stands between two of its rows. A child's switch starts at
+-- its master's label.
+function Scenarios.sections()
+    S.Install("AllExtensions_TestKit")
+    TestKit = function(M)
+        M:Setting({ id = "mode", kind = "choice", label = "Mode", default = "a",
+            options = { { key = "a", label = "First" }, { key = "b", label = "Second" } } })
+        M:Feature({
+            id = "parent", label = "Parent",
+            settings = { { id = "amount", kind = "number", label = "Amount", min = 0, max = 1, step = 0.25, default = 0.5 } },
+            notes = { "About the parent." },
+        })
+        M:Feature({ id = "child", label = "Child", needs = "parent",
+            desc = string.rep("A long line that needs more than one line of the row it stands in. ", 6) })
+        M:Feature({ id = "grandchild", label = "Grandchild", needs = "child", default = false })
+    end
+    local AE = start()
+    AE:Open("kit")
+    local kit = window().pages.kit
+
+    local function labelLeft(r, text)
+        for _, region in ipairs({ r:GetRegions() }) do
+            if region:GetObjectType() == "FontString" and region:GetText() == text then return region:GetLeft() end
+        end
+    end
+    local function noteRow()
+        for _, r in ipairs(kit.rows) do
+            if r.spec.kind == "note" then return r end
+        end
+    end
+    local function row(label) return rowByLabel(kit, label) end
+    local parentLabel, childLabel = labelLeft(row("Parent"), "Parent"), labelLeft(row("Child"), "Child")
+    eq(row("Child").switch:GetLeft(), parentLabel, "a child's switch starts at its master's label")
+    eq(row("Grandchild").switch:GetLeft(), childLabel, "and one level deeper, at the label of its master")
+    eq(labelLeft(row("Amount"), "Amount"), parentLabel, "a setting under the master starts at its text")
+    eq(labelLeft(noteRow(), noteRow().spec.text), parentLabel, "so does a note")
+
+    local function boxesOf(page)
+        local list = {}
+        for _, m in ipairs(page.marks) do list[#list + 1] = m end
+        return list
+    end
+    local function checkPage(page, what, sections)
+        local list = boxesOf(page)
+        eq(#list, sections, what .. ": one box for each section")
+        local inRows = {}
+        for _, m in ipairs(list) do
+            for _, p in ipairs(m.rows) do inRows[p.frame] = m end
+        end
+        for _, row in ipairs(page.rows) do
+            local m = inRows[row]
+            check(m ~= nil, what .. ": every row is in a box")
+            if m then
+                check(row:GetTop() <= m.box:GetTop() and row:GetBottom() >= m.box:GetBottom()
+                    and row:GetLeft() >= m.box:GetLeft() and row:GetRight() <= m.box:GetRight(), what .. ": " .. tostring(row.spec.label) .. " is inside its box")
+                for _, other in ipairs(list) do
+                    if other ~= m then
+                        check(row:GetBottom() >= other.box:GetTop() or row:GetTop() <= other.box:GetBottom(), what .. ": and outside the others")
+                    end
+                end
+            end
+        end
+        for i, m in ipairs(list) do
+            local n = #m.rows
+            local rules = 0
+            for _, rule in ipairs(m.rules) do
+                if rule:IsShown() then
+                    rules = rules + 1
+                    local row = rule.row.frame
+                    eq(rule:GetTop(), row:GetTop(), what .. ": a hairline is on the top of the row below it")
+                    eq(rule:GetLeft(), row:GetLeft() + (row.switch and 58 or 8) + (row.spec.indent or 0) * 50, what .. ": it starts at that row's text")
+                    check(rule:GetRight() < m.box:GetRight(), what .. ": and stops before the border")
+                end
+            end
+            eq(rules, n - 1, what .. ": a hairline between two rows only")
+            if list[i + 1] then check(list[i + 1].box:GetTop() < m.box:GetBottom(), what .. ": boxes do not overlap") end
+        end
+        for _, f in ipairs({ page.scroll.child:GetChildren() }) do
+            if f.title and f:IsShown() then
+                for _, m in ipairs(list) do
+                    check(f:GetBottom() >= m.box:GetTop() or f:GetTop() <= m.box:GetBottom(), what .. ": a heading is outside the boxes")
+                end
+            end
+        end
+    end
+    checkPage(kit, "kit page", 1)
+    checkHeadings(kit, "kit page")
+    local settings = openPage("settings")
+    checkPage(settings, "Settings page", 3)
+    checkHeadings(settings, "Settings page")
+
+    local list = boxesOf(kit)
+    local childRow = rowByLabel(kit, "Child")
+    local height = list[1].box:GetHeight()
+    local childH = childRow:GetHeight()
+    check(childH > 38, "the Child row wraps")
+    childRow.spec.desc = "Short."
+    kit:Refresh()
+    eq(list[1].box:GetHeight(), height - (childH - childRow:GetHeight()), "the box follows a row that got shorter")
+    checkPage(kit, "kit page after the refresh", 1)
+
+    eq(list[1].box:GetAlpha(), 1, "the box is at full strength")
+    row("Parent").switch:Click()
+    eq(list[1].box:GetAlpha(), 1, "a master that is off does not fade the box: only its children are off")
+    row("Parent").switch:Click()
+    noErrors("sections")
+end
+
+-- A row without a switch starts its text where a switch of its level would start.
+function Scenarios.row_text_start()
+    S.Install("AllExtensions_TestKit")
+    TestKit = function(M)
+        M:Setting({ id = "mode", kind = "choice", label = "Mode", default = "a",
+            options = { { key = "a", label = "First" }, { key = "b", label = "Second" } } })
+        M:Setting({ id = "cut", kind = "number", label = "Cut", min = 0, max = 10, step = 1, default = 5 })
+        M:Action({ label = "Press me", button = "Go", run = function() end })
+        M:Note("A paragraph without a control.")
+        M:Feature({
+            id = "parent", label = "Parent",
+            settings = {
+                { id = "amount", kind = "number", label = "Amount", min = 0, max = 1, step = 0.25, default = 0.5 },
+                { id = "way", kind = "choice", label = "Way", options = { "Near", "Far" }, default = "Near" },
+            },
+            actions = { { label = "Parent action", run = function() end } },
+            notes = { "About the parent." },
+        })
+        M:Feature({ id = "child", label = "Child", needs = "parent" })
+    end
+    local AE = start()
+    AE:Open("kit")
+    local page = window().pages.kit
+    local function row(label) return rowByLabel(page, label) end
+    local function textLeft(r, text)
+        for _, region in ipairs({ r:GetRegions() }) do
+            if region:GetObjectType() == "FontString" and region:GetText() == text then return region:GetLeft() end
+        end
+    end
+    local function noteRow(text)
+        for _, r in ipairs(page.rows) do
+            if r.spec.text == text then return r end
+        end
+    end
+    local function labelOf(label) return textLeft(row(label), label) end
+    local switch = row("Parent"):GetLeft() + 8
+    for _, label in ipairs({ "Mode", "Cut", "Press me" }) do
+        eq(labelOf(label), row(label):GetLeft() + 8, label .. " at level 0 starts where a switch would")
+    end
+    local plain = noteRow("A paragraph without a control.")
+    eq(textLeft(plain, plain.spec.text), plain:GetLeft() + 8, "a note at level 0 does too")
+    eq(labelOf("Parent"), row("Parent"):GetLeft() + 58, "a switch row is where it was")
+    eq(row("Parent").switch:GetLeft(), switch, "and its switch")
+    for _, label in ipairs({ "Amount", "Way", "Parent action" }) do
+        eq(labelOf(label), labelOf("Parent"), label .. " at level 1 starts at the label of its master")
+    end
+    local under = noteRow("About the parent.")
+    eq(textLeft(under, under.spec.text), labelOf("Parent"), "so does a note under it")
+    eq(row("Child").switch:GetLeft(), labelOf("Parent"), "and the switch of a child")
+    for _, r in ipairs({ row("Cut"), row("Amount"), plain }) do
+        local found
+        for _, m in ipairs(page.marks) do
+            for _, rule in ipairs(m.rules) do
+                if rule:IsShown() and rule.row.frame == r then found = rule end
+            end
+        end
+        check(found ~= nil, "a hairline above the row")
+        if found then
+            local text = r.spec.label and textLeft(r, r.spec.label) or textLeft(r, r.spec.text)
+            eq(found:GetLeft(), text, "starts at the text of the row without a switch")
+        end
+    end
+    noErrors("row text start")
+end
+
+-- A section whose rows are all turned off is fainter.
+function Scenarios.sections_off()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    TestKit = function(M) M:Feature({ id = "own", label = "Own" }) end
+    TestKitOther = function(I) I:Feature({ id = "inner", label = "Inner" }) end
+    local AE = start({ Other = "2.0" })
+    AE:Open("kit")
+    local kit = window().pages.kit
+    local list = {}
+    for _, m in ipairs(kit.marks) do list[#list + 1] = m end
+    eq(#list, 2, "a box for the module and one for the integration")
+    checkHeadings(kit, "an integration page")
+    eq(list[1].box:GetAlpha(), 1, "both on: full strength")
+    eq(list[2].box:GetAlpha(), 1, "and the integration too")
+    kit.sections.other:Click()
+    list = {}
+    for _, m in ipairs(window().pages.kit.marks) do list[#list + 1] = m end
+    check(list[2].box:GetAlpha() < 1, "the integration is off: its box is fainter")
+    eq(list[1].box:GetAlpha(), 1, "the module's box is not")
+    noErrors("sections off")
+end
+
+-- Folding: an integration's section and a master row hide and show their rows.
+function Scenarios.folding()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    TestKit = function(M)
+        M:Feature({ id = "parent", label = "Parent" })
+        M:Feature({ id = "kid", label = "Kid", needs = "parent" })
+        M:Feature({ id = "grand", label = "Grand", needs = "kid" })
+        M:Feature({ id = "last", label = "Last" })
+    end
+    TestKitOther = function(I)
+        I:Feature({ id = "first", label = "First" })
+        I:Feature({ id = "second", label = "Second", needs = "first" })
+    end
+    local AE = start({ Other = "2.0" })
+    AE:Open("kit")
+    local page = window().pages.kit
+    local function row(label) return rowByLabel(window().pages.kit, label) end
+    local function headings()
+        local list = {}
+        for _, f in ipairs({ window().pages.kit.scroll.child:GetChildren() }) do
+            if f.title then list[#list + 1] = f end
+        end
+        return list
+    end
+    local own, other = headings()[1], headings()[2]
+    check(own.hit == nil and own.chevron == nil, "a module's own section has no chevron")
+    check(other.hit ~= nil and other.chevron ~= nil, "an integration's section has one")
+    check(row("Parent").foldButton ~= nil and row("Kid").foldButton ~= nil, "a row with children has a chevron")
+    check(row("Grand").foldButton == nil and row("Last").foldButton == nil and row("First").foldButton ~= nil
+        and row("Second").foldButton == nil, "a row without children has none")
+    check(other.hit:GetLeft() <= other.title:GetLeft() and other.hit:GetRight() >= other.chevron:GetRight(),
+        "a click on the heading text or on the chevron reaches the same control")
+    eq(other.chevron:GetRotation(), 0, "the chevron points down while the rows are shown")
+    check(row("Parent").foldButton:GetWidth() >= 20, "the click area of a master's chevron is 20 wide")
+    local height = page.scroll.child:GetHeight()
+
+    -- the integration's section
+    other.hit:Click()
+    check(not row("First"):IsShown() and not row("Second"):IsShown(), "a folded section hides its rows")
+    eq(#page.marks, 1, "and its box is gone")
+    check(page.scroll.child:GetHeight() < height, "the scroll range follows")
+    check(other.chevron:GetRotation() > 0, "the chevron points right")
+    eq(AllExtensionsDB.ui.folded["kit+other"], true, "the state is saved")
+    page.sections.other:Click()
+    eq(AE.modules.kit.integrationById.other.state, "off", "the switch of a folded section still works")
+    window().pages.kit.sections.other:Click()
+    eq(AE.modules.kit.integrationById.other.state, "active", "and turns it on again")
+    check(not row("First"):IsShown(), "the section stays folded")
+    other = headings()[2]
+
+    -- a master
+    local lastTop = row("Last"):GetTop()
+    row("Parent").foldButton:Click()
+    check(not row("Kid"):IsShown() and not row("Grand"):IsShown(), "a folded master hides the rows at every level under it")
+    check(row("Parent"):IsShown() and row("Last"):IsShown(), "and nothing else")
+    check(row("Last"):GetTop() > lastTop, "the rows below move up")
+    eq(AllExtensionsDB.ui.folded["kit/parent"], true, "the state is saved")
+    local on = AllExtensionsDB.modules.kit.features.parent
+    row("Parent"):Click()
+    check(AllExtensionsDB.modules.kit.features.parent ~= on, "a click on the row still turns the switch")
+    check(not row("Kid"):IsShown(), "and does not fold or unfold")
+    row("Parent"):Click()
+
+    -- a master inside a folded section keeps its own state
+    row("First").foldButton:Click()
+    check(not row("Second"):IsShown(), "the master in the section is folded")
+    eq(AllExtensionsDB.ui.folded["kit+other"], true, "the section is still folded")
+    other.hit:Click()
+    check(row("First"):IsShown() and not row("Second"):IsShown(), "the section is open again: the master is still folded")
+
+    -- applied when the page is built again
+    local module = AE.modules.kit
+    module.version = (module.version or 0) + 1
+    AE:Open("kit")
+    local again = headings()[2]
+    check(row("Kid") and not row("Kid"):IsShown() and not row("Second"):IsShown(), "a new page starts with the saved state")
+    eq(again.chevron:GetRotation(), 0, "its section is open")
+    row("Parent").foldButton:Click()
+    row("First").foldButton:Click()
+    check(row("Kid"):IsShown() and row("Grand"):IsShown() and row("Second"):IsShown(), "everything open again")
+    eq(AllExtensionsDB.ui.folded, nil, "and nothing is left in the saved state")
+    openPage("settings")
+    for _, f in ipairs({ window().pages.settings.scroll.child:GetChildren() }) do
+        check(f.hit == nil, "no chevron on a heading of the Settings page")
+    end
+    noErrors("folding")
+end
+
 -- The command format. A module declares commands; a feature's switch can be one.
 function Scenarios.commands()
     S.Install("AllExtensions_TestKit")
@@ -814,7 +1926,7 @@ function Scenarios.commands()
     check(not AE.UI.IsShown(), "a command does not open the window")
     eq(AE:Command("kit ping twice"), false, "a word after a command that takes none")
     eq(#ran, #ways, "runs nothing")
-    eq(window().active, "kit", "and opens the tab named")
+    eq(window().active, "kit", "and opens the module named")
 
     -- a switch
     eq(AE:Command("kit light"), true, "a switch alone")
@@ -845,30 +1957,30 @@ function Scenarios.commands()
     AE:Command("kit lamp out")
     eq(lamp.running, false, "its own word for off")
     AE:Command("lamp lit")
-    eq(lamp.running, true, "its own word for on, without the tab")
+    eq(lamp.running, true, "its own word for on, without the module")
 
-    -- the same name in two tabs, and in a tab and the window
+    -- the same name in two modules, and in a module and the window
     ran = {}
-    eq(AE:Command("both"), false, "a command two tabs have needs its tab")
+    eq(AE:Command("both"), false, "a command two modules have needs its module")
     eq(#ran, 0, "and runs neither without")
     AE:Command("kit both")
     AE:Command("second both")
-    eq(table.concat(ran, ", "), "kit both, second both", "with the tab, each runs its own")
+    eq(table.concat(ran, ", "), "kit both, second both", "with the module, each runs its own")
     ran = {}
     AllExtensionsDB.window.scale = 1.2
     AE:Command("reset")
     eq(AllExtensionsDB.window.scale, nil, "/ae reset is the window's command")
-    eq(#ran, 0, "not the tab's")
+    eq(#ran, 0, "not the module's")
     AE:Command("kit reset")
-    eq(ran[1], "kit reset", "/ae kit reset is the tab's")
+    eq(ran[1], "kit reset", "/ae kit reset is the module's")
 
-    -- tabs, and what is not understood
+    -- modules, and what is not understood
     AE:Command("second")
-    eq(window().active, "second", "/ae second opens the tab")
+    eq(window().active, "second", "/ae second opens the module")
     eq(AE:Command("kit settings"), true, "/ae kit settings")
-    eq(window().active, "kit", "opens the tab")
-    eq(AE:Command("second nonsense"), false, "a tab with a word that is no command of it")
-    eq(window().active, "second", "opens the tab")
+    eq(window().active, "kit", "opens the module")
+    eq(AE:Command("second nonsense"), false, "a module with a word that is no command of it")
+    eq(window().active, "second", "opens the module")
     eq(AE:Command("nonsense"), false, "a word that is nothing")
     eq(window().active, "second", "leaves the window as it is")
     eq(AE:Command(""), true, "/ae alone")
@@ -959,7 +2071,7 @@ function Scenarios.fork_appears()
     eq(#kit.sources, 2, "both folders offer the module")
     eq(table.concat(loaded, ", "), "AllExtensions_TestKit", "the one in use runs, and only that one")
     check(not S.loaded.AllExtensions_TestKit_Fork, "the fork is not loaded")
-    eq(#AE.order, 5, "one tab for the module, not two")
+    eq(#AE.order, 5, "one sidebar entry for the module, not two")
 
     AE:Open("kit")
     local page = window().pages.kit
@@ -1050,6 +2162,27 @@ function Scenarios.modules_that_cannot_run()
     eq(#window().pages.eager.rows, 0, "here too")
 end
 
+-- A module needs IconTexture; the question mark stands in for a refused one.
+function Scenarios.module_icon_rule()
+    S.Install("AllExtensions_TestIconless")
+    S.Install("AllExtensions_TestNewer")
+    S.Install("AllExtensions_TestSecond")
+    local called = {}
+    TestIconless = function() called.iconless = true end
+    local AE = start()
+    local iconless = AE.modules.iconless
+    eq(iconless.state, "error", "a module without IconTexture is refused")
+    eq(iconless.error, "The TOC needs IconTexture.", "with exactly this text")
+    check(not S.loaded.AllExtensions_TestIconless and not called.iconless, "and does not run")
+    eq(AE.ModuleIcon(iconless), "Interface\\Icons\\INV_Misc_QuestionMark", "it gets the question mark icon")
+    eq(AE.modules.newer.state, "outdated", "a module for a newer API without the line still needs an update")
+    eq(AE.modules.second.state, "active", "a module with the line runs")
+    eq(AE.ModuleIcon(AE.modules.second), "Interface\\Icons\\INV_Misc_Note_01", "and shows its own icon")
+    AE:Open("iconless")
+    eq(#window().pages.iconless.rows, 0, "its page has a notice instead of options")
+    noErrors("module icon rule")
+end
+
 ---------------------------------------------------------------------------------------------
 -- Integrations
 ---------------------------------------------------------------------------------------------
@@ -1086,6 +2219,7 @@ function Scenarios.integrations()
     local module = AE.modules.kit
     local other = module.integrationById.other
     eq(other.state, "active", "the integration runs once its addon has loaded")
+    eq(AE.Meta("AllExtensions_TestKit_Other", "IconTexture"), nil, "its TOC has no IconTexture, which an integration may do")
     eq(other.label, "Other Addon · Ann", "named after its addon and its author, from its TOC")
     eq(table.concat(log, ", "), "marks on, the module says 42", "it reaches the module through what the module shares")
     kit.M:Fire("changed", "the step")
@@ -1677,7 +2811,7 @@ function Scenarios.rxp_module()
     for _, row in ipairs(page.rows) do
         if row.spec.label then drawn[#drawn + 1] = row.spec.label .. " " .. (row.spec.indent or 0) end
     end
-    eq(table.concat(drawn, " | "), "Track only step quests 0 | Reset quest choices 0 | Show guide panels 0 | Missing quests 1 | "
+    eq(table.concat(drawn, " | "), "Track only step quests 0 | Quest choices 0 | Show guide panels 0 | Missing quests 1 | "
         .. "Unavailable quests 1 | Quests not needed 1 | Mark quests needed later 0", "the module's own section")
     check(page.sections.questie ~= nil and page.sections.almanac ~= nil, "its integrations have their sections")
     eq(mod.integrationById.questie.state, "missing", "the one for Questie waits for Questie")
@@ -1697,14 +2831,14 @@ function Scenarios.rxp_module()
     focus.switch:Click()
     focus.switch:Click()
     check(S.watched[1] and not S.watched[2], "a quest you untracked in all quests mode stays untracked")
-    rowByLabel(page, "Reset quest choices").button:Click()
-    check(S.watched[2], "Reset quest choices forgets that")
+    rowByLabel(page, "Quest choices").button:Click()
+    check(S.watched[2], "Reset forgets that")
 
     -- commands
     local feat = mod.featureById["step-quests"]
     SlashCmdList.ALLEXTENSIONS("rxp focus")
     eq(rxpFeatures()["step-quests"], true, "/ae rxp focus switches to step quests")
-    eq(focus.switch:GetChecked(), true, "and the tab's switch follows")
+    eq(focus.switch:GetChecked(), true, "and the page's switch follows")
     SlashCmdList.ALLEXTENSIONS("rxpfocus")
     eq(rxpFeatures()["step-quests"], false, "/ae rxpfocus switches it back")
     for typed, wanted in pairs({
@@ -1722,7 +2856,7 @@ function Scenarios.rxp_module()
     -- the standalone addon's command
     SlashCmdList.ALLEXTENSIONS_RXPFOCUS("")
     eq(rxpFeatures()["step-quests"], false, "/rxpfocus switches the mode")
-    eq(focus.switch:GetChecked(), false, "and the tab's switch follows")
+    eq(focus.switch:GetChecked(), false, "and the page's switch follows")
     SlashCmdList.ALLEXTENSIONS_RXPFOCUS("only")
     eq(rxpFeatures()["step-quests"], true, "/rxpfocus only")
     SlashCmdList.ALLEXTENSIONS_RXPFOCUS("all")
@@ -1746,7 +2880,7 @@ function Scenarios.rxp_module()
 
     SlashCmdList.ALLEXTENSIONS("settings")
     SlashCmdList.ALLEXTENSIONS_RXPFOCUS("settings")
-    eq(window().active, "rxp", "/rxpfocus settings opens the tab")
+    eq(window().active, "rxp", "/rxpfocus settings opens the module")
     SlashCmdList.ALLEXTENSIONS("settings")
     SlashCmdList.ALLEXTENSIONS("rxp options")
     eq(window().active, "rxp", "/ae rxp options too")
@@ -2052,7 +3186,7 @@ function Scenarios.rxp_questie()
     -- each of these is a feature of its own, in the integration's section
     AE:Open("rxp")
     local page = window().pages.rxp
-    rowByLabel(page, "Marks on minimap icons").switch:Click()
+    rowByLabel(page, "Mark minimap icons").switch:Click()
     check(not onMinimap.rxpAheadBadge:IsShown(), "minimap marks off: that mark goes")
     check(needed.rxpAheadBadge:IsShown(), "the map's stays")
     rowByLabel(page, "Hide lower-level quest icons").switch:Click()
@@ -2108,19 +3242,19 @@ function Scenarios.rxp_almanac()
 
     AE:Open("rxp")
     local page = window().pages.rxp
-    rowByLabel(page, "Marks in Almanac").switch:Click()
+    rowByLabel(page, "Mark quests needed later", "almanac").switch:Click()
     check(not row.rxpAheadBadge:IsShown(), "marks off: the mark goes")
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine("Needed quest")
     GameTooltip:Show()
     check(not GameTooltip:Lines():find("step 2", 1, true), "and the tooltip line")
-    rowByLabel(page, "Quest chains in Almanac").switch:Click()
+    rowByLabel(page, "Open quest chains").switch:Click()
     eq(shared.Chain, nil, "chains off: the module has nobody to open them")
     noErrors("rxp for Almanac")
 end
 
 ---------------------------------------------------------------------------------------------
--- The examples for authors (examples\): what the contract document points at has to work
+-- The examples for authors (AllExtensions_Template): what the contract document points at has to work
 ---------------------------------------------------------------------------------------------
 
 function Scenarios.example_module()
@@ -2140,12 +3274,12 @@ function Scenarios.example_module()
     local page = window().pages.example
     exercise(page, "example")
     rowByLabel(page, "Wording").spec.set("short")
-    rowByLabel(page, "Show the note now").button:Click()
+    rowByLabel(page, "Level note").button:Click()
     eq(messages[#messages], "Level 31. Guide: 20-22 Test Zone", "a setting changes the wording; the action shows it")
-    rowByLabel(page, "Guide name in the level note").switch:Click()
+    rowByLabel(page, "Show guide name in the level note").switch:Click()
     eq(AE:Command("example note"), true, "the module's command")
     eq(messages[#messages], "Level 31", "the integration's feature off: its line is gone")
-    rowByLabel(page, "Note when you gain a level").switch:Click()
+    rowByLabel(page, "Show a note when you gain a level").switch:Click()
     local count = #messages
     S.Fire("PLAYER_LEVEL_UP", 32)
     eq(#messages, count, "the feature off: no note")
@@ -2237,7 +3371,7 @@ function Scenarios.turn_in_route()
     AE:Open("qol")
     local page = window().pages.qol
     check(page.sections["shortest-path"] ~= nil, "it has its own section")
-    rowByLabel(page, "Quests ready to turn in").button:Click()
+    rowByLabel(page, "Turn-in route").button:Click()
     eq(#spf.routes, 0, "no route before the estimates are in")
     frames()
     eq(#spf.routes, 1, "one route handed to Shortest Path")
@@ -2322,7 +3456,7 @@ function Scenarios.turn_in_route_needs_shortest_path()
     local integration = AE.modules.qol.integrationById["shortest-path"]
     check(integration and integration.state ~= "active", "the integration waits")
     AE:Open("qol")
-    check(not hasRow(window().pages.qol, "Quests ready to turn in"), "no button without it")
+    check(not hasRow(window().pages.qol, "Turn-in route"), "no button without it")
     AE:Command("qol turnins")
     eq(lastMessage(), "Needs Shortest Path Forever.", "the command says what is missing")
     noErrors("turn-in route without Shortest Path")
@@ -2334,7 +3468,7 @@ function Scenarios.turn_in_route_needs_questie()
     ShortestPathForever = { API = { Estimate = function() return 1 end, NavigateRoute = function() return true end } }
     local AE = start({ ShortestPathForever = "1.43.14" })
     AE:Open("qol")
-    rowByLabel(window().pages.qol, "Quests ready to turn in").button:Click()
+    rowByLabel(window().pages.qol, "Turn-in route").button:Click()
     eq(lastMessage(), "Needs Questie.", "without quest data it says what is missing")
     noErrors("turn-in route without Questie")
 end
@@ -2397,3 +3531,252 @@ function Scenarios.turn_in_order()
     end
     noErrors("turn-in order")
 end
+
+---------------------------------------------------------------------------------------------
+-- No text is cut off. Every text is measured half again as wide as in the game: each one
+-- has to wrap, and what holds it has to grow, so a text with a fixed width on one line fails.
+---------------------------------------------------------------------------------------------
+
+local WIDER = 1.5
+
+local function edges(region)
+    local left, bottom, w, h = S.Rect(region)
+    return left, bottom, left + w, bottom + h
+end
+
+local function overlap(a, b)
+    local al, ab, ar, at = edges(a)
+    local bl, bb, br, bt = edges(b)
+    return math.min(ar, br) - math.max(al, bl) > 0.5 and math.min(at, bt) - math.max(ab, bb) > 0.5
+end
+
+local function within(inner, outer)
+    local il, ib, ir, it = edges(inner)
+    local ol, ob, oright, ot = edges(outer)
+    return il >= ol - 0.5 and ir <= oright + 0.5 and ib >= ob - 0.5 and it <= ot + 0.5
+end
+
+-- A button or a text box the player sees.
+local function isControl(f)
+    local kind = f:GetObjectType()
+    if (kind ~= "Button" and kind ~= "EditBox") or f:GetAlpha() == 0 then return false end
+    for _, region in ipairs({ f:GetRegions() }) do
+        if region:IsShown() and region:GetDrawLayer() ~= "HIGHLIGHT" then return true end
+    end
+    return false
+end
+
+-- A frame that only draws a background: no text and no frames in it (the box of a section).
+local function isDecoration(f)
+    if f:GetObjectType() ~= "Frame" or #{ f:GetChildren() } > 0 then return false end
+    for _, region in ipairs({ f:GetRegions() }) do
+        if region:GetObjectType() == "FontString" then return false end
+    end
+    return true
+end
+
+-- What is wrong with the texts shown in frame and in the frames in it: a text cut off, out of
+-- the frame that holds it, over another text or a control; a row over the next one in a
+-- scroll area or a stack. skip: texts checked elsewhere.
+local function textProblems(frame, skip)
+    local problems, seen = {}, {}
+    local function add(problem)
+        if not seen[problem] then
+            seen[problem] = true
+            problems[#problems + 1] = problem
+        end
+    end
+    local function name(region)
+        if region:GetObjectType() == "FontString" then return ("%q"):format(region:GetText()) end
+        local texts = {}
+        for _, r in ipairs({ region:GetRegions() }) do
+            if r:GetObjectType() == "FontString" and r:GetText() then texts[#texts + 1] = r:GetText() end
+        end
+        return "a " .. region:GetObjectType() .. (texts[1] and (" with " .. ("%q"):format(texts[1])) or "")
+    end
+    local function stacked(list, what)
+        for i = 2, #list do
+            local _, bottom = edges(list[i - 1])
+            local _, _, _, top = edges(list[i])
+            if top > bottom + 0.5 then add(name(list[i]) .. " runs into " .. name(list[i - 1]) .. " " .. what) end
+        end
+    end
+    local function walk(f)
+        local texts, controls, frames = {}, {}, {}
+        for _, region in ipairs({ f:GetRegions() }) do
+            if region:GetObjectType() == "FontString" and region:IsShown() and (region:GetText() or "") ~= "" and not skip[region] then
+                texts[#texts + 1] = region
+            end
+        end
+        for _, child in ipairs({ f:GetChildren() }) do
+            if child:IsShown() and not isDecoration(child) then
+                frames[#frames + 1] = child
+                if isControl(child) then controls[#controls + 1] = child end
+            end
+        end
+        for i, fs in ipairs(texts) do
+            if fs:IsTruncated() then add(name(fs) .. " is cut off") end
+            if not within(fs, f) then add(name(fs) .. " runs out of " .. name(f)) end
+            for j = i + 1, #texts do
+                if overlap(fs, texts[j]) then add(name(fs) .. " runs into " .. name(texts[j])) end
+            end
+            for _, c in ipairs(controls) do
+                if overlap(fs, c) then add(name(fs) .. " runs into " .. name(c)) end
+            end
+        end
+        local parent = f:GetParent()
+        if parent and parent:GetObjectType() == "ScrollFrame" and parent:GetScrollChild() == f then
+            table.sort(frames, function(a, b) return a:GetTop() > b:GetTop() end)
+            stacked(frames, "in a scroll area")
+            for _, child in ipairs(frames) do
+                if not within(child, f) then add(name(child) .. " runs out of its scroll area") end
+            end
+        end
+        if f.items then
+            local list = {}
+            for _, item in ipairs(f.items) do
+                if item.region:IsShown() then list[#list + 1] = item.region end
+            end
+            stacked(list, "in a stack")
+        end
+        for _, child in ipairs(frames) do walk(child) end
+    end
+    if frame and frame:IsShown() then walk(frame) end
+    return problems
+end
+
+-- The open dropdown menu, if one is open.
+local function openMenu()
+    for _, f in ipairs(S.frames) do
+        if f:GetFrameStrata() == "FULLSCREEN_DIALOG" and f:GetFrameLevel() == 20 and f:IsShown() then return f end
+    end
+end
+
+-- Checks both windows and an open menu as they are now.
+local function textsFit(what)
+    local skip, problems = {}, {}
+    if browse().search then skip[browse().search.hint] = true end -- checked on its own
+    for _, frame in pairs({ window().frame, browse().frame, openMenu() }) do
+        for _, problem in ipairs(textProblems(frame, skip)) do problems[#problems + 1] = problem end
+    end
+    local side = core().UI.Sidebar.Peek()
+    if side.fixed then
+        local function inside(inner, outer)
+            return inner:GetLeft() >= outer:GetLeft() and inner:GetRight() <= outer:GetRight()
+                and inner:GetTop() <= outer:GetTop() and inner:GetBottom() >= outer:GetBottom()
+        end
+        if not inside(side.browse, side.fixed) then problems[#problems + 1] = "Browse modules leaves its panel" end
+        if not inside(window().entries.settings, side.fixed) then problems[#problems + 1] = "Settings leaves its panel" end
+        if side.bar:GetBottom() < side.fixed:GetTop() then problems[#problems + 1] = "the sidebar panels overlap" end
+        if not inside(side.scroll, side.bar) then problems[#problems + 1] = "the module list leaves its panel" end
+    end
+    check(#problems == 0, what .. ": " .. table.concat(problems, "; ", 1, math.min(#problems, 6)))
+end
+
+-- Every module running that the tests can run, with forks, integrations, and every kind of row.
+local function textsLogin()
+    S.Measure = function(text, size) return S.GameWidth(text, size) * WIDER end
+    for _, folder in ipairs({ "AllExtensions_TestKit", "AllExtensions_TestKit_Fork", "AllExtensions_TestKit_Other",
+        "AllExtensions_TestKit_Other_Fork", "AllExtensions_TestSecond" }) do
+        S.Install(folder)
+    end
+    TestKit = function(M)
+        M:Setting({ id = "mode", kind = "choice", label = "Mode", desc = "How it works.", default = "a",
+            options = { { key = "a", label = "First" }, { key = "b", label = "AllExtensions_TestKit_With_A_Long_Folder_Name" } } })
+        M:Action({ label = "Press me", desc = "Runs the action.", button = "Go", run = function() end })
+        M:Note("A paragraph without a control, long enough to need more than one line in the row it stands in.")
+        M:Feature({
+            id = "parent", label = "Parent", desc = "Has things under it.",
+            settings = { { id = "amount", kind = "number", label = "Amount", min = 0, max = 1, step = 0.25, default = 0.5 } },
+        })
+        M:Feature({ id = "child", label = "Child", desc = "Stands under its parent.", needs = "parent" })
+        M:Command({ name = "ping", summary = "Say hello", run = function() end })
+    end
+    fakeRXP()
+    QuestieLoader = { ImportModule = function() return nil end }
+    SlashCmdList.SHORTESTPATHFOREVER = function() end
+    local AE = start({ RXPGuides = "v4.11.38", Almanac = "1.0.1", ShortestPathForever = "1.43.14", Questie = "12.12.0", Other = "2.0" })
+    S.Advance(30)
+    AE.Units.SetSource(AE.modules.kit, "AllExtensions_TestKit_Fork") -- the reload bar
+    return AE
+end
+
+-- Every row of Browse modules and its details.
+local function textsFitBrowse(what)
+    for _, key in ipairs(browse().listed) do
+        browse().rows[key]:Click()
+        textsFit(what .. ", details of " .. key)
+    end
+end
+
+function Scenarios.texts_fit()
+    local AE = textsLogin()
+    AE:Open()
+    check(window().reloadBar:IsShown(), "the reload bar is shown")
+    for _, mod in ipairs(AE.order) do
+        openPage(mod.id)
+        textsFit("page " .. mod.id)
+    end
+    openPage("settings")
+    textsFit("page settings")
+
+    -- sections and masters folded, then unfolded again
+    local function foldAll(page)
+        for _, f in ipairs({ page.scroll.child:GetChildren() }) do
+            if f.hit and f.chevron:GetRotation() == 0 then f.hit:Click() end
+        end
+        for _, r in ipairs(page.rows) do
+            if r.foldButton and r:IsShown() then r.foldButton:Click() end
+        end
+    end
+    for _, mod in ipairs(AE.order) do
+        local page = openPage(mod.id)
+        if page.scroll then foldAll(page) end
+        textsFit("page " .. mod.id .. ", folded")
+        AllExtensionsDB.ui.folded = nil
+        AE:RefreshUI()
+    end
+
+    AE.UI.Browse.Open()
+    textsFit("Browse modules")
+    textsFitBrowse("Browse modules")
+    search("zzz")
+    textsFit("Browse modules, no match")
+    browse().search.clear:Click()
+    AE.Catalog = testCatalog()
+    AE:RefreshUI()
+    textsFitBrowse("with the catalog")
+    browse().statusDrop:Click()
+    textsFit("with the Status dropdown open")
+    browse().statusDrop:Click()
+    local kit = rowByLabel(window().pages.kit, "Mode")
+    kit.spec.set("b")
+    AE:RefreshUI()
+    textsFit("a dropdown showing a long folder name")
+    kit.drop:Click()
+    textsFit("and its menu")
+    kit.drop:Click()
+
+    -- the one text that cannot wrap fits the game's font with room to spare
+    S.Measure = function(text, size) return S.GameWidth(text, size) * 1.1 end
+    local hint = browse().search.hint
+    for _, catalog in ipairs({ testCatalog(), false }) do
+        AE.Catalog = catalog or nil
+        AE:RefreshUI()
+        check(not hint:IsTruncated(), "the search box's hint fits a tenth wider than the game's font, "
+            .. (catalog and "with" or "without") .. " the Status dropdown")
+    end
+    noErrors("texts fit")
+end
+
+--@do-not-package@
+function Scenarios.texts_fit_demo()
+    local AE = textsLogin()
+    SlashCmdList.ALLEXTENSIONS("sidebar demo on")
+    textsFit("the sidebar demo")
+    SlashCmdList.ALLEXTENSIONS("browse demo")
+    textsFit("the Browse demo")
+    textsFitBrowse("the Browse demo")
+    noErrors("texts fit, demo")
+end
+--@end-do-not-package@

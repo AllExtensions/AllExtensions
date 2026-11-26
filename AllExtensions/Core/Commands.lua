@@ -1,18 +1,19 @@
 -- Commands: everything goes through /ae (also /allext and /allextensions)
 --
---   /ae                          opens or closes the window
---   /ae <tab>                    opens a tab, by id or by name: rxp, restedxp, qol, settings
---   /ae <tab> <command> [word]   a command of that tab: /ae rxp focus, /ae rxp focus off
---   /ae <command> [word]         a command of the window itself (minimap, reset), or a tab's
---                                command without its tab while no other running tab has one of
---                                that name: /ae focus
+--   /ae                             opens or closes the window
+--   /ae <page>                      opens a module's page or Settings, by id or by name: rxp,
+--                                   restedxp, qol, settings
+--   /ae <module> <command> [word]   a command of that module: /ae rxp focus, /ae rxp focus off
+--   /ae <command> [word]            a command of the window itself (minimap, reset), or a
+--                                   module's command without its module while no other running
+--                                   module has one of that name: /ae focus
 --
 -- The format is loose. Case, spacing and punctuation do not matter, and words may be typed
 -- apart or run together: "/ae rxp focus", "/ae rxpfocus", "/ae RXP-Focus" and "/ae focus" are
 -- the same command, and so are "/ae quality of life" and "/ae qualityoflife".
 --
--- What is not understood opens the window, on the tab that was named if one was: a tab lists
--- its main commands. Nothing is printed.
+-- What is not understood opens the window, on the page that was named if one was: a module's
+-- card lists its main commands. Nothing is printed.
 --
 -- A module declares its commands (M:Command). A command is one of three kinds:
 --   { name, alias = { ... }, run = function() }                    does something
@@ -159,7 +160,7 @@ function Commands.Declare(module, given)
     end
 end
 
--- Runs a command of this module, typed as after "/ae <tab>". False when it is none.
+-- Runs a command of this module, typed as after "/ae <module>". False when it is none.
 function Commands.RunFor(module, text)
     if module.state ~= "active" then return false end
     local words = Words(text)
@@ -173,34 +174,35 @@ end
 
 local OPEN = { "settings", "options", "config" }
 
--- Everything a line may start with. Where names collide the later lines here win: a tab's
--- command typed without its tab (left out when two tabs have one of that name), a tab, the
--- settings tab, a command of the window.
+-- Everything a line may start with. Where names collide the later lines here win: a module's
+-- command typed without its module (left out when two modules have one of that name), a
+-- module, Settings, a command of the window.
 local function FirstWords()
     local names, count = {}, {}
     for _, module in ipairs(AE.order) do
         for name, spec in pairs(module.state == "active" and module.commandIndex or {}) do
             count[name] = (count[name] or 0) + 1
-            names[name] = { tab = module.id, spec = spec }
+            names[name] = { page = module.id, spec = spec }
         end
     end
     for name, times in pairs(count) do
         if times > 1 then names[name] = nil end
     end
     for _, module in ipairs(AE.order) do
-        names[Squash(module.id)], names[Squash(module.label)] = { tab = module.id }, { tab = module.id }
+        names[Squash(module.id)], names[Squash(module.label)] = { page = module.id }, { page = module.id }
     end
-    for _, word in ipairs(OPEN) do names[word] = { tab = "settings" } end
+    for _, word in ipairs(OPEN) do names[word] = { page = "settings" } end
     for name, spec in pairs(own) do names[name] = { spec = spec } end
     return names
 end
 
--- What may follow a tab: its commands, and "settings" and the like, which open it.
-local function TabWords(tab)
+-- What may follow a page's name: the module's commands, and "settings" and the like, which
+-- open the page.
+local function PageWords(page)
     local names = {}
-    local open = { name = tab, run = function() AE:Open(tab) end }
+    local open = { name = page, run = function() AE:Open(page) end }
     for _, word in ipairs(OPEN) do names[word] = open end
-    local module = AE.modules[tab]
+    local module = AE.modules[page]
     for name, spec in pairs(module and module.state == "active" and module.commandIndex or {}) do names[name] = spec end
     return names
 end
@@ -214,16 +216,16 @@ function AE:Command(text)
         return true
     end
     local first = Take(words, FirstWords()) or {}
-    local tab, spec = first.tab, first.spec
-    if tab and not spec then
+    local page, spec = first.page, first.spec
+    if page and not spec then
         if #words == 0 then
-            self:Open(tab)
+            self:Open(page)
             return true
         end
-        spec = Take(words, TabWords(tab))
+        spec = Take(words, PageWords(page))
     end
     if spec and Run(spec, words) then return true end
-    self:Open(tab)
+    self:Open(page)
     return false
 end
 

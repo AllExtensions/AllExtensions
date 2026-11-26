@@ -163,12 +163,12 @@ end
 
 AE.UI = AE.UI or {}
 
-function AE:Toggle(tab)
-    if AE.UI.Toggle then AE.Try("window", AE.UI.Toggle, tab) end
+function AE:Toggle(page)
+    if AE.UI.Toggle then AE.Try("window", AE.UI.Toggle, page) end
 end
 
-function AE:Open(tab)
-    if AE.UI.Open then AE.Try("window", AE.UI.Open, tab) end
+function AE:Open(page)
+    if AE.UI.Open then AE.Try("window", AE.UI.Open, page) end
 end
 
 -- Called after anything the window shows has changed, so an open window follows.

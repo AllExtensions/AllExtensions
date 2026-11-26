@@ -1,23 +1,25 @@
--- The pages behind the tabs. A module page has an "about" card on the left (what the module
+-- The pages the sidebar opens. A module page has an "about" card on the left (what the module
 -- is, whether its addon was found, the on/off switch) and on the right what the module and
 -- its integrations declared: one section each, features as switches, a feature's settings
 -- indented under it. Nothing on the right is built by a module: it is drawn from the
 -- declarations (Core\Features.lua).
 --
 -- What is indented under a switch goes off with that switch: such rows are greyed out, not
--- hidden.
+-- hidden. A row's text starts right of its switch, or where a switch would stand when
+-- it has none; one level of indent moves it to the text of the row above.
 --
 -- A row is drawn from a spec:
 --
 --   { kind = "toggle", label, desc, tip, get = function() -> bool, set = function(on) }
 --   { kind = "choice", label, desc, tip, options = { { key, label }, ... }, get, set = function(key) }
+--                                         (options may be a function that returns them)
 --   { kind = "number", label, desc, tip, min, max, step, get, set = function(number) }
 --   { kind = "action", label, desc, tip, button = "Open", run = function() }
 --   { kind = "note",   text }                                         (a paragraph, no control)
 --
 -- Any row may have indent = <levels> and enabled = function() -> bool (greyed out while
--- false). desc and tip may be functions. tip is the longer text of the tooltip; without it a
--- cut-off desc is shown.
+-- false). desc and tip may be functions. tip is the text of the row's tooltip; a row without
+-- one has no tooltip. A label or desc too long for one line wraps and the row grows.
 
 local _, AE = ...
 local T, W = AE.Theme, AE.Widgets
@@ -29,8 +31,43 @@ local Pages = {}
 AE.Pages = Pages
 
 local LABEL_X = 58  -- where a row's text starts; the switch sits left of it
-local INDENT = 24   -- one level
+local SWITCH_X = 8  -- a switch's left edge in a row, before the indent
+local INDENT = LABEL_X - SWITCH_X -- one level: a child's switch starts at its parent's label
+
+-- Where the text of a row starts. A switch row starts it right of its switch; a row without a
+-- switch starts it where a switch of its level would start, so a child's text and a child's
+-- switch both stand at the text of its master.
+local function TextX(spec)
+    local indent = (spec.indent or 0) * INDENT
+    if (spec.kind or "toggle") == "toggle" then return LABEL_X + indent end
+    return SWITCH_X + indent
+end
 local BODY_GAP = 14 -- between the card and the options
+local GROUP_OFF = 0.45 -- the box of a section whose rows are all off
+local SECTION_PAD, SECTION_RULE_END = 6, 12 -- room inside a section box, above and below; a hairline stops this far from its right edge
+-- From a heading's frame to the box under it, and from a box to the next heading. The
+-- integration's switch hangs 1 below its heading's frame, so it stands 9 above the box.
+local HEAD_GAP_UNDER, HEAD_GAP_ABOVE = 10, 20
+local FOLD_W = 26 -- room at the right of a master row for its chevron
+
+-- Folded sections and masters, saved with the window's state: section key = the integration's
+-- path, master key = the feature's path.
+function Pages.Folded(key)
+    local folded = AE.db.ui.folded
+    return folded ~= nil and folded[key] == true
+end
+
+function Pages.SetFolded(key, on)
+    local folded = AE.db.ui.folded
+    if on then
+        folded = folded or {}
+        AE.db.ui.folded = folded
+        folded[key] = true
+    elseif folded then
+        folded[key] = nil
+        if next(folded) == nil then AE.db.ui.folded = nil end
+    end
+end
 
 local function Value(v)
     if type(v) == "function" then return v() end
@@ -50,10 +87,10 @@ end
 local function NewNote(parent, spec, width)
     local row = CreateFrame("Frame", nil, parent)
     row.spec = spec
-    local indent = (spec.indent or 0) * INDENT
+    local textX = TextX(spec)
     local text = W.Text(row, "GameFontHighlightSmall", 11, C.textDim)
-    text:SetPoint("TOPLEFT", LABEL_X + indent, -4)
-    text:SetWidth(width - LABEL_X - indent - 20)
+    text:SetPoint("TOPLEFT", textX, -4)
+    text:SetWidth(width - textX - 20)
     text:SetWordWrap(true)
     text:SetText(spec.text)
     row:SetSize(width, math.max(20, math.ceil(text:GetStringHeight() or 12) + 10))
@@ -62,7 +99,9 @@ local function NewNote(parent, spec, width)
 end
 
 -- changed(): the page redraws all rows, because one option often greys out another.
-local function NewRow(parent, spec, width, changed)
+-- fold: { toggle = function } for a master row: a chevron at its right end hides or shows the
+-- rows under it.
+local function NewRow(parent, spec, width, changed, fold)
     if spec.kind == "note" then return NewNote(parent, spec, width) end
     local kind = spec.kind or "toggle"
     local indent = (spec.indent or 0) * INDENT
@@ -73,11 +112,10 @@ local function NewRow(parent, spec, width, changed)
     hl:SetAllPoints()
     hl:SetColorTexture(unpack(C.hover))
     local label = W.Text(row, "GameFontHighlight", 12, C.text)
-    label:SetPoint("TOPLEFT", LABEL_X + indent, -6)
+    label:SetPoint("TOPLEFT", TextX(spec), -6)
     label:SetText(spec.label)
     local desc = W.Text(row, "GameFontDisableSmall", 11, C.textDim)
     desc:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -3)
-    desc:SetWordWrap(false)
 
     local function usable()
         if not spec.enabled then return true end
@@ -86,13 +124,30 @@ local function NewRow(parent, spec, width, changed)
 
     -- controls line up on the right edge, right to left
     local rightW = 12
+    local chevron
+    if fold then
+        local button = CreateFrame("Button", nil, row)
+        button:SetSize(20, 20)
+        button:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+        chevron = button:CreateTexture(nil, "ARTWORK")
+        chevron:SetSize(12, 12)
+        chevron:SetPoint("CENTER")
+        chevron:SetTexture(Tex("chevron"))
+        chevron:SetVertexColor(C.accent[1], C.accent[2], C.accent[3])
+        button:SetScript("OnEnter", function() chevron:SetVertexColor(C.chosenText[1], C.chosenText[2], C.chosenText[3]) end)
+        button:SetScript("OnLeave", function() chevron:SetVertexColor(C.accent[1], C.accent[2], C.accent[3]) end)
+        button:SetScript("OnClick", fold.toggle)
+        row.foldButton = button
+        rightW = rightW + FOLD_W
+    end
     local function place(widget, gap)
         widget:ClearAllPoints()
         widget:SetPoint("RIGHT", row, "RIGHT", -rightW, 0)
         rightW = rightW + (widget:GetWidth() or 0) + (gap or 8)
     end
 
-    local draw -- shows the option's current value
+    local draw    -- shows the option's current value
+    local control -- the dropdown, stepper or button at the right
     if kind == "toggle" then
         local switch = W.Switch(row, function(on)
             spec.set(on)
@@ -115,7 +170,7 @@ local function NewRow(parent, spec, width, changed)
             drop:SetValue(spec.get())
             drop:SetLook(on)
         end
-        row.drop = drop
+        row.drop, control = drop, drop
     elseif kind == "number" then
         local stepper = W.Stepper(row, spec.min, spec.max, spec.step or 1, function(value)
             spec.set(value)
@@ -126,7 +181,7 @@ local function NewRow(parent, spec, width, changed)
             stepper:SetValue(spec.get())
             stepper:SetLook(on)
         end
-        row.stepper = stepper
+        row.stepper, control = stepper, stepper
     elseif kind == "action" then
         local button = W.Button(row, spec.button or "Open", nil, 22)
         place(button)
@@ -136,9 +191,28 @@ local function NewRow(parent, spec, width, changed)
             changed()
         end)
         draw = function(on) button:SetLook(on) end
-        row.button = button
+        row.button, control = button, button
     end
-    desc:SetWidth(math.max(60, width - LABEL_X - indent - rightW - 8))
+
+    -- the height of the texts, and room around the control
+    local function fit()
+        local h = S.rowH + W.Extra(label) + W.Extra(desc)
+        if control then h = math.max(h, math.ceil(control:GetHeight() or 0) + 16) end
+        row:SetHeight(h)
+    end
+    -- the label and the line under it take what the controls leave of the width
+    function row:SetRowWidth(w)
+        self:SetWidth(w)
+        local room = math.max(60, w - TextX(spec) - rightW - 8)
+        label:SetWidth(room)
+        desc:SetWidth(room)
+        fit()
+    end
+    row:SetRowWidth(width)
+
+    function row:SetFolded(on)
+        if chevron then chevron:SetRotation(on and math.pi / 2 or 0) end
+    end
 
     function row:Refresh()
         local on = usable()
@@ -146,45 +220,176 @@ local function NewRow(parent, spec, width, changed)
         label:SetAlpha(on and 1 or 0.45)
         desc:SetAlpha(on and 1 or 0.45)
         if draw then draw(on) end
+        fit()
     end
 
     local function tipTitle()
         if Value(spec.tip) then return spec.label end
-        if desc.IsTruncated and desc:IsTruncated() then return spec.label end
-        return nil
     end
-    local function tipText() return Value(spec.tip) or Value(spec.desc) end
+    local function tipText() return Value(spec.tip) end
     W.Tip(row, tipTitle, tipText, PlaceRowTip)
     if row.switch then
         W.Tip(row.switch, tipTitle, tipText, function(tooltip) PlaceRowTip(tooltip, row) end)
     end
     return row
 end
+Pages.Row = NewRow
 
--- Lays the groups out in the scroll area; returns the rows. A group is a section:
--- { title =, rows =, head = function(heading) } where head may add to the heading.
+-- Lays the groups out in the scroll area. A group is a section: { title =, rows =, head =
+-- function(heading) } where head may add to the heading and returns the width it takes at
+-- the heading's right end. Returns the rows, and a function that places them again after
+-- their heights changed.
 local function FillRows(scroll, groups, width, changed)
     local child = scroll.child
     child:SetWidth(width)
-    local rows, y = {}, 0
+    local rows, placed = {}, {}
+    local function fold(key)
+        return { toggle = function()
+            Pages.SetFolded(key, not Pages.Folded(key))
+            changed()
+        end }
+    end
     for i, group in ipairs(groups) do
         if group.title then
-            if i > 1 then y = y + 12 end
             local head = W.Section(child, group.title)
-            head:SetWidth(width)
-            head:SetPoint("TOPLEFT", 0, -y)
-            if group.head then group.head(head) end
-            y = y + 28
+            local foldKey = group.fold
+            if foldKey then head:MakeFoldable(fold(foldKey).toggle) end
+            head:Fit(width, group.head and group.head(head))
+            placed[#placed + 1] = { frame = head, before = i > 1 and HEAD_GAP_ABOVE or 0, after = HEAD_GAP_UNDER, foldKey = foldKey }
         end
-        for _, spec in ipairs(group.rows) do
-            local row = NewRow(child, spec, width, changed)
-            row:SetPoint("TOPLEFT", 0, -y)
-            y = y + row:GetHeight()
+        for j, spec in ipairs(group.rows) do
+            local nextSpec = group.rows[j + 1]
+            local masterKey = spec.feature and nextSpec and (nextSpec.indent or 0) > (spec.indent or 0)
+                and (spec.feature.unit.path .. "/" .. spec.feature.id) or nil
+            local row = NewRow(child, spec, width, changed, masterKey and fold(masterKey))
+            placed[#placed + 1] = { frame = row, before = 0, after = 0, row = true, foldKey = masterKey }
             rows[#rows + 1] = row
         end
     end
-    scroll:SetContentHeight(y + 10)
-    return rows
+
+    -- A section's rows stand in one box with a hairline between two rows; the heading stays
+    -- above it. A row that is folded away (its section, or a master above it) is hidden and
+    -- takes no room. marks: the boxes shown now, { box, rules, rows, top, bottom, dim }.
+    local marks = {}
+    local sectionBoxes = {}
+    local function scanSections()
+        local list, current = {}, nil
+        for _, p in ipairs(placed) do
+            if not p.row then
+                current = { head = p, rows = {} }
+                list[#list + 1] = current
+            elseif p.frame:IsShown() then
+                if not current then
+                    current = { rows = {} }
+                    list[#list + 1] = current
+                end
+                current.rows[#current.rows + 1] = p
+            end
+        end
+        for i = #list, 1, -1 do
+            if #list[i].rows == 0 then table.remove(list, i) end
+        end
+        return list
+    end
+    local function sectionPads(list)
+        local above, below = {}, {}
+        for _, section in ipairs(list) do
+            above[section.rows[1]] = SECTION_PAD
+            below[section.rows[#section.rows]] = SECTION_PAD
+        end
+        return above, below
+    end
+    local function drawSections(list)
+        for i, section in ipairs(list) do
+            if not sectionBoxes[i] then
+                local frame = CreateFrame("Frame", nil, child)
+                frame:SetFrameLevel(child:GetFrameLevel())
+                W.Panel(frame, C.sectionFill, C.lineSoft)
+                sectionBoxes[i] = { box = frame, rules = {} }
+            end
+            local m = sectionBoxes[i]
+            local first, last = section.rows[1], section.rows[#section.rows]
+            m.top, m.bottom, m.rows = first.top - SECTION_PAD, last.bottom + SECTION_PAD, section.rows
+            m.dim = true
+            for _, p in ipairs(section.rows) do
+                local enabled = p.frame.spec.enabled
+                if p.frame.spec.kind ~= "note" and not (enabled and enabled() == false) then m.dim = false end
+            end
+            m.box:ClearAllPoints()
+            m.box:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -m.top)
+            m.box:SetPoint("BOTTOMRIGHT", child, "TOPLEFT", width, -m.bottom)
+            m.box:SetAlpha(m.dim and GROUP_OFF or 1)
+            m.box:Show()
+            for r = 2, #section.rows do
+                local rule = m.rules[r - 1]
+                if not rule then
+                    rule = m.box:CreateTexture(nil, "ARTWORK")
+                    rule:SetColorTexture(unpack(C.sectionRule))
+                    rule:SetHeight(1)
+                    m.rules[r - 1] = rule
+                end
+                local row = section.rows[r]
+                rule:ClearAllPoints()
+                rule:SetPoint("TOPLEFT", m.box, "TOPLEFT", TextX(row.frame.spec), m.top - row.top)
+                rule:SetPoint("TOPRIGHT", m.box, "TOPRIGHT", -SECTION_RULE_END, m.top - row.top)
+                rule:Show()
+                m.rules[r - 1].row = row
+            end
+            for r = #section.rows, #m.rules do m.rules[r].row = nil m.rules[r]:Hide() end
+            marks[#marks + 1] = m
+        end
+        for i = #list + 1, #sectionBoxes do sectionBoxes[i].box:Hide() end
+    end
+
+    -- Hides the rows of a folded section and the rows under a folded master, at any level.
+    local function applyFolds()
+        local sectionFolded, masterLevel = false, nil
+        for _, p in ipairs(placed) do
+            if not p.row then
+                sectionFolded = p.foldKey ~= nil and Pages.Folded(p.foldKey)
+                masterLevel = nil
+                if p.foldKey then p.frame:SetFolded(sectionFolded) end
+                p.after = sectionFolded and 0 or HEAD_GAP_UNDER
+            else
+                local level = p.frame.spec.indent or 0
+                if masterLevel and level <= masterLevel then masterLevel = nil end
+                p.hidden = sectionFolded or masterLevel ~= nil
+                if p.hidden then
+                    p.frame:Hide()
+                elseif p.wasHidden then
+                    p.frame:Show()
+                end
+                p.wasHidden = p.hidden
+                if p.foldKey then
+                    local folded = Pages.Folded(p.foldKey)
+                    p.frame:SetFolded(folded)
+                    if folded and not p.hidden then masterLevel = level end
+                end
+            end
+        end
+    end
+
+    local function layout()
+        applyFolds()
+        local sections = scanSections()
+        local above, below = sectionPads(sections)
+        local y = 0
+        for _, p in ipairs(placed) do
+            if not p.hidden then
+                y = y + p.before + (above[p] or 0)
+                p.top = y
+                p.frame:SetPoint("TOPLEFT", 0, -y)
+                y = y + p.frame:GetHeight()
+                p.bottom = y
+                y = y + p.after + (below[p] or 0)
+            end
+        end
+        scroll:SetContentHeight(y + 10)
+        for i = #marks, 1, -1 do marks[i] = nil end
+        drawSections(sections)
+    end
+    layout()
+    return rows, layout, marks
 end
 
 ---------------------------------------------------------------------------------------------
@@ -192,107 +397,183 @@ end
 ---------------------------------------------------------------------------------------------
 
 local PAD = 14
+Pages.PAD = PAD
 
-local function NewCard(page)
-    local card = CreateFrame("Frame", nil, page)
-    card:SetPoint("TOPLEFT", 0, 0)
-    card:SetPoint("BOTTOMLEFT", 0, 0)
-    card:SetWidth(S.cardW)
-    W.Panel(card, C.card, C.lineSoft)
-    card.y = PAD
-    local inner = S.cardW - 2 * PAD
+-- Gives frame the methods that stack things in it top to bottom, PAD from its left edge and
+-- inner wide. frame.y is where the next one goes. frame:Restack() places them all again,
+-- after a text changed and with it the height of what holds it.
+local function Stack(frame, inner)
+    frame.y, frame.items = PAD, {}
 
-    -- puts a region under what is there; h: its height when it cannot be measured
-    function card:Add(region, gap, h, x)
-        self.y = self.y + (gap or 0)
-        region:SetPoint("TOPLEFT", self, "TOPLEFT", PAD + (x or 0), -self.y)
-        self.y = self.y + (h or region:GetHeight() or 0)
+    local function place(self, item)
+        self.y = self.y + item.gap
+        item.region:SetPoint("TOPLEFT", self, "TOPLEFT", PAD + item.x, -self.y)
+        local h = item.h
+        if type(h) == "function" then h = h() end
+        self.y = self.y + (h or item.region:GetHeight() or 0)
     end
-    function card:Paragraph(str, color, gap, size)
+    -- puts a region under what is there; h: its height, a number or a function that returns
+    -- it; nil: the region's own
+    function frame:Add(region, gap, h, x)
+        self.top = self.top or self.y
+        local item = { region = region, gap = gap or 0, h = h, x = x or 0 }
+        self.items[#self.items + 1] = item
+        place(self, item)
+    end
+    function frame:Restack()
+        self.y = self.top or self.y
+        for _, item in ipairs(self.items) do place(self, item) end
+    end
+    function frame:Paragraph(str, color, gap, size)
         local fs = W.Text(self, "GameFontHighlightSmall", size or 11, color or C.textSoft)
         fs:SetWidth(inner)
         fs:SetWordWrap(true)
         fs:SetSpacing(2)
         fs:SetText(str)
-        self:Add(fs, gap, math.ceil(fs:GetStringHeight() or 12))
+        self:Add(fs, gap, function() return math.ceil(fs:GetStringHeight() or 12) end)
         return fs
     end
-    function card:Caption(str, gap)
+    function frame:Caption(str, gap)
         local fs = W.Caption(self, str)
         self:Add(fs, gap or 16, 12)
         return fs
     end
-    function card:Rule(gap)
+    function frame:Rule(gap)
         local line = self:CreateTexture(nil, "ARTWORK")
         line:SetColorTexture(unpack(C.lineQuiet))
         line:SetSize(inner, 1)
         self:Add(line, gap or 12, 1)
     end
-    -- a status light with a name and, right of it, a word
-    function card:Light(name, gap)
+    -- a status light with a name and, right of it, a word; x: indented by that much. A name
+    -- too long for the room left of the word wraps and the light grows.
+    function frame:Light(name, gap, x)
         local holder = CreateFrame("Frame", nil, self)
-        holder:SetSize(inner, 16)
+        local w = inner - (x or 0)
+        holder:SetSize(w, 16)
         local dot = W.Dot(holder, 8)
-        dot:SetPoint("LEFT", 1, 0)
+        dot:SetPoint("LEFT", holder, "TOPLEFT", 1, -8)
+        local word = W.Text(holder, "GameFontHighlightSmall", 10, C.textDim)
+        word:SetPoint("RIGHT", holder, "TOPRIGHT", 0, -8)
+        word:SetJustifyH("RIGHT")
         local text = W.Text(holder, "GameFontHighlightSmall", 11, C.text)
         text:SetPoint("LEFT", 16, 0)
+        local function fit()
+            local taken = (word:GetText() or "") ~= "" and math.ceil(word:GetStringWidth() or 0) + 8 or 0
+            text:SetWidth(math.max(40, w - 16 - taken))
+            holder:SetHeight(16 + W.Extra(text))
+        end
         text:SetText(name)
-        local word = W.Text(holder, "GameFontHighlightSmall", 10, C.textDim)
-        word:SetPoint("RIGHT", 0, 0)
-        word:SetJustifyH("RIGHT")
-        self:Add(holder, gap or 4, 16)
+        fit()
+        self:Add(holder, gap or 4, nil, x)
         function holder:Set(color, str)
             dot:SetColor(color)
             word:SetText(str or "")
+            fit()
         end
-        function holder:SetName(str) text:SetText(str) end
+        function holder:SetName(str)
+            text:SetText(str)
+            fit()
+        end
+        holder.label = text
         return holder
     end
     -- command lines: the command, and under it what it does
-    function card:Commands(list)
+    function frame:Commands(list)
         for i, command in ipairs(list) do
             local fs = W.Text(self, "GameFontHighlightSmall", 11, C.goldSoft)
+            fs:SetWidth(inner)
             fs:SetText(command[1])
-            self:Add(fs, i == 1 and 8 or 6, 13)
+            self:Add(fs, i == 1 and 8 or 6, function() return 13 + W.Extra(fs) end)
             local what = W.Text(self, "GameFontHighlightSmall", 11, C.textDim)
+            what:SetWidth(inner)
             what:SetText(command[2])
-            self:Add(what, 2, 12)
+            self:Add(what, 2, function() return 12 + W.Extra(what) end)
         end
+    end
+    return frame
+end
+Pages.Stack = Stack
+
+-- width: S.cardW if nil
+local function NewCard(page, width)
+    width = width or S.cardW
+    local card = CreateFrame("Frame", nil, page)
+    card:SetPoint("TOPLEFT", 0, 0)
+    card:SetPoint("BOTTOMLEFT", 0, 0)
+    card:SetWidth(width)
+    W.Panel(card, C.card, C.lineSoft)
+    card.width = width
+    return Stack(card, width - 2 * PAD)
+end
+
+-- The card on the left of a module page and of the Settings page. It scrolls when what it
+-- holds is too long; card.plate is what stands on the page.
+local function PageCard(page)
+    local plate = CreateFrame("Frame", nil, page)
+    plate:SetPoint("TOPLEFT", 0, 0)
+    plate:SetPoint("BOTTOMLEFT", 0, 0)
+    plate:SetWidth(S.cardW)
+    W.Panel(plate, C.card, C.lineSoft)
+    local view = W.Scroll(plate)
+    view:SetPoint("TOPLEFT", 0, 0)
+    view:SetPoint("BOTTOMRIGHT", -14, 0)
+    local card = view.child
+    card:SetWidth(S.cardW - 14)
+    card.width, card.plate, card.view = S.cardW, plate, view
+    Stack(card, S.cardW - 2 * PAD)
+    local restack = card.Restack
+    function card:Restack()
+        restack(self)
+        view:SetContentHeight(self.y + PAD)
     end
     return card
 end
 
+-- The first thing on a card: icon, name, and under the name a light with the status. A name or
+-- status too long for one line wraps and the head grows.
 local function CardHead(card, iconPath, title)
-    local icon = card:CreateTexture(nil, "ARTWORK")
+    local head = CreateFrame("Frame", nil, card)
+    head:SetSize(card.width - 2 * PAD, 36)
+    local icon = head:CreateTexture(nil, "ARTWORK")
     icon:SetSize(36, 36)
-    icon:SetPoint("TOPLEFT", PAD, -PAD)
+    icon:SetPoint("TOPLEFT", 0, 0)
     W.SetIcon(icon, iconPath)
-    local name = W.Text(card, "GameFontNormalLarge", 15, C.gold)
+    local name = W.Text(head, "GameFontNormalLarge", 15, C.gold)
     name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)
-    name:SetWidth(S.cardW - 2 * PAD - 46)
-    name:SetWordWrap(false)
+    name:SetWidth(card.width - 2 * PAD - 46)
     name:SetText(title)
-    local dot = W.Dot(card, 8)
-    dot:SetPoint("TOPLEFT", icon, "TOPRIGHT", 11, -23)
-    local status = W.Text(card, "GameFontHighlightSmall", 11, C.textSoft)
-    status:SetPoint("LEFT", dot, "RIGHT", 6, 0)
-    status:SetWidth(S.cardW - 2 * PAD - 62)
-    status:SetWordWrap(false)
-    card.y = PAD + 36
-    return icon, dot, status
+    local dot = W.Dot(head, 8)
+    local status = W.Text(head, "GameFontHighlightSmall", 11, C.textSoft)
+    status:SetWidth(card.width - 2 * PAD - 62)
+    -- the first line centered on the dot
+    status:SetPoint("TOPLEFT", dot, "TOPRIGHT", 6, (W.LineHeight(status) - 8) / 2)
+    card:Add(head, 0, function()
+        local extra = W.Extra(name)
+        dot:SetPoint("TOPLEFT", icon, "TOPRIGHT", 11, -23 - extra)
+        head:SetHeight(36 + extra + W.Extra(status))
+        return head:GetHeight()
+    end)
+    return icon, dot, status, name
 end
+
+Pages.Card, Pages.CardHead = NewCard, CardHead
 
 ---------------------------------------------------------------------------------------------
 -- What a module's state reads as
 ---------------------------------------------------------------------------------------------
 
+-- The state of an addon folder as the game reports it, and of a module that is not installed.
 local function AddOnWord(state)
     if state == "loaded" then return C.good, "Loaded" end
     if state == "off" then return C.warn, "Not loaded" end
     return C.idle, "Not installed"
 end
+Pages.AddOnWord = AddOnWord
 
--- A module's state as a light and one or two words (settings tab, minimap tooltip).
+-- An installed module or integration whose addon is not installed.
+local ADDON_MISSING = "Addon missing"
+
+-- A module's state as a light and one or two words (sidebar, Settings page, minimap tooltip).
 local function StateOf(unit)
     if unit.state == "active" then return C.good, "Running" end
     if unit.state == "off" then return C.idle, "Off" end
@@ -300,11 +581,38 @@ local function StateOf(unit)
     if unit.state == "error" then return C.bad, unit.module and "Integration load error" or "Module load error" end
     if unit.state == "outdated" then return C.warn, "Needs update" end
     if unit.state == "inactive" then return C.warn, "Not loaded" end
-    return C.idle, "Not installed"
+    return C.idle, ADDON_MISSING
 end
 Pages.StateOf = StateOf
 
--- The light and the words under the name on a module's own tab: about its addon.
+-- An integration's light on a module's card: about the addon it connects to.
+local function IntegrationState(integration)
+    if integration.state == "off" then return C.idle, "Off" end
+    if integration.state == "error" or integration.state == "outdated" or integration.state == "conflict" then
+        return StateOf(integration) -- its addon is there, and still it does not run
+    end
+    local state = integration.addon and AE.AddOnState(integration.addon)
+    if state and state ~= "missing" then return AddOnWord(state) end
+    return StateOf(integration)
+end
+
+-- INTEGRATIONS on a module's card: a light for each integration. under(integration) may add
+-- what stands under its light. refresh collects what redraws the lights. more: how many
+-- lights the caller adds after these.
+local function IntegrationLights(card, module, refresh, under, more)
+    if #module.integrations + (more or 0) == 0 then return end
+    card:Caption("INTEGRATIONS")
+    for i, integration in ipairs(module.integrations) do
+        local light = card:Light(integration.label, i == 1 and 8 or 4)
+        light:EnableMouse(true)
+        W.Tip(light, integration.label, integration.desc)
+        refresh[#refresh + 1] = function() light:Set(IntegrationState(integration)) end
+        if under then under(integration) end
+    end
+end
+Pages.IntegrationLights = IntegrationLights
+
+-- The light and the words under the name on a module's own page: about its addon.
 local function StatusOf(module)
     if module.state ~= "active" then return StateOf(module) end
     if not module.addon then return C.good, "Running" end
@@ -465,11 +773,20 @@ local function SourceLine(source)
     if source.version then parts[#parts + 1] = (#parts > 0 and "version " or "Version ") .. source.version end
     return #parts > 0 and table.concat(parts, ", ") or nil
 end
+Pages.SourceLine = SourceLine
+
+-- Under the head of a module's card: its description, and who made which version.
+local function About(card, desc, source)
+    if desc then card:Paragraph(desc, C.textSoft, 12) end
+    local by = SourceLine(source)
+    if by then card:Paragraph(by, C.textDim, 6, 10) end
+end
+Pages.About = About
 
 function Pages.Module(parent, module)
     local page = CreateFrame("Frame", nil, parent)
     page:SetAllPoints(parent)
-    local card = NewCard(page)
+    local card = PageCard(page)
     local refresh = {} -- what Refresh redraws besides the rows
 
     local _, dot, status = CardHead(card, AE.ModuleIcon(module), module.addonTitle or module.label)
@@ -486,40 +803,19 @@ function Pages.Module(parent, module)
     card:Add(holder, 8, 26)
     card:Rule(8)
 
-    if module.desc then card:Paragraph(module.desc, C.textSoft, 12) end
-    local running = module.loadedSource or module.source
-    local by = SourceLine(running)
-    if by then card:Paragraph(by, C.textDim, 6, 10) end
+    About(card, module.desc, module.loadedSource or module.source)
 
     -- Several folders offer this module (forks): which one runs.
     if #module.sources > 1 then
         card:Caption("SOURCE")
         local drop = W.Dropdown(card, S.cardW - 2 * PAD, SourceOptions(module), function(addon) Units.SetSource(module, addon) end)
-        card:Add(drop, 8, 22)
+        card:Add(drop, 8)
         W.Tip(drop, "Source", SOURCE_TIP:format("module"))
         page.source = drop
         refresh[#refresh + 1] = function() drop:SetValue(module.source.addon) end
     end
 
-    if #module.integrations > 0 then
-        card:Caption("INTEGRATIONS")
-        for i, integration in ipairs(module.integrations) do
-            local light = card:Light(integration.label, i == 1 and 8 or 4)
-            light:EnableMouse(true)
-            W.Tip(light, integration.label, integration.desc)
-            refresh[#refresh + 1] = function()
-                if integration.state == "off" then
-                    light:Set(C.idle, "Off")
-                elseif integration.state == "error" or integration.state == "outdated" or integration.state == "conflict" then
-                    light:Set(StateOf(integration)) -- its addon is there, and still it does not run
-                elseif integration.addon then
-                    light:Set(AddOnWord(AE.AddOnState(integration.addon)))
-                else
-                    light:Set(StateOf(integration))
-                end
-            end
-        end
-    end
+    IntegrationLights(card, module, refresh)
     -- The shared jobs the module and its integrations ask, and who answers them now. A job
     -- this AllExtensions does not know (the module is for a newer one) is left out.
     local jobs, listed = {}, {}
@@ -548,13 +844,14 @@ function Pages.Module(parent, module)
         card:Caption("COMMANDS")
         card:Commands(module.commandList)
     end
+    card:Restack()
 
     -- right side: the sections, or why there are none
     local body = CreateFrame("Frame", nil, page)
-    body:SetPoint("TOPLEFT", card, "TOPRIGHT", BODY_GAP, 0)
+    body:SetPoint("TOPLEFT", card.plate, "TOPRIGHT", BODY_GAP, 0)
     body:SetPoint("BOTTOMRIGHT", 0, 0)
     local bodyW = parent.contentWidth - S.cardW - BODY_GAP
-    local rows = {}
+    local rows, layout, marks = {}, nil, {}
     page.sections = {} -- integration id -> its heading's switch, for the offline tests
     if module.state == "active" then
         local groups = {}
@@ -576,12 +873,11 @@ function Pages.Module(parent, module)
                 })
             end
             groups[#groups + 1] = {
-                title = integration.label, rows = list,
+                title = integration.label, rows = list, fold = integration.path,
                 head = function(head)
                     -- the integration's own switch, at the right end of its heading
                     local switch = W.Switch(head, function(on) Units.SetEnabled(integration, on) end)
                     switch:SetPoint("RIGHT", -4, -2)
-                    head.line:SetPoint("RIGHT", switch, "LEFT", -6, 0)
                     local source = integration.loadedSource or integration.source
                     W.Tip(switch, source.title or integration.label, function()
                         local text = integration.desc or ""
@@ -591,13 +887,14 @@ function Pages.Module(parent, module)
                     end)
                     page.sections[integration.id] = switch
                     refresh[#refresh + 1] = function() switch:SetChecked(Units.IsEnabled(integration)) end
+                    return 52
                 end,
             }
         end
         local scroll = W.Scroll(body)
         scroll:SetPoint("TOPLEFT", 0, 0)
         scroll:SetPoint("BOTTOMRIGHT", -18, 0)
-        rows = FillRows(scroll, groups, bodyW - 18, function() AE:RefreshUI() end)
+        rows, layout, marks = FillRows(scroll, groups, bodyW - 18, function() AE:RefreshUI() end)
         page.scroll = scroll
     else
         local head, text = NoticeOf(module)
@@ -608,6 +905,7 @@ function Pages.Module(parent, module)
         W.Panel(box, C.sunken, C.lineQuiet)
         local title = W.Text(box, "GameFontNormalLarge", 15, C.gold)
         title:SetPoint("TOPLEFT", 20, -20)
+        title:SetWidth(bodyW - 40)
         title:SetText(head or "No options")
         local para = W.Text(box, "GameFontHighlight", 12, C.textSoft)
         para:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
@@ -615,10 +913,10 @@ function Pages.Module(parent, module)
         para:SetWordWrap(true)
         para:SetSpacing(3)
         para:SetText(text or "This module has no options.")
-        box:SetHeight(math.max(96, 64 + math.ceil(para:GetStringHeight() or 14)))
+        box:SetHeight(math.max(96, 64 + W.Extra(title) + math.ceil(para:GetStringHeight() or 14)))
     end
 
-    page.rows, page.enable = rows, enable -- for the offline tests
+    page.rows, page.enable, page.card, page.marks = rows, enable, card, marks -- for the offline tests
     function page:Refresh()
         local color, words = StatusOf(module)
         dot:SetColor(color)
@@ -626,21 +924,20 @@ function Pages.Module(parent, module)
         enable:SetChecked(Units.IsEnabled(module))
         for _, fn in ipairs(refresh) do fn() end
         for _, row in ipairs(rows) do row:Refresh() end
+        if layout then layout() end
+        card:Restack()
     end
     return page
 end
 
 ---------------------------------------------------------------------------------------------
--- Settings page (the gear tab)
+-- Settings page
 ---------------------------------------------------------------------------------------------
-
-local SCALES = {}
-for percent = 70, 130, 10 do SCALES[#SCALES + 1] = { key = percent, label = percent .. " %" } end
 
 function Pages.Settings(parent)
     local page = CreateFrame("Frame", nil, parent)
     page:SetAllPoints(parent)
-    local card = NewCard(page)
+    local card = PageCard(page)
 
     local _, dot, status = CardHead(card, Tex("logo"), "AllExtensions")
     dot:Hide()
@@ -656,29 +953,35 @@ function Pages.Settings(parent)
         lights[#lights + 1] = { light = card:Light(module.label, i == 1 and 8 or 4), module = module }
     end
     card:Caption("COMMANDS")
-    local openTab = {}
-    for i, module in ipairs(AE.order) do openTab[i] = "/ae " .. module.id end
+    local openModule = {}
+    for i, module in ipairs(AE.order) do openModule[i] = "/ae " .. module.id end
     card:Commands({
         { "/ae  or  /allextensions", "Open or close the window" },
-        { #openTab > 0 and table.concat(openTab, ", ") or "/ae <module>", "Open a module" },
+        { #openModule > 0 and table.concat(openModule, ", ") or "/ae <module>", "Open a module" },
         { "/ae minimap", "Show or hide the minimap button" },
-        { "/ae reset", "Center the window at normal size" },
+        { "/ae reset", "Center both windows and reset their size" },
+        --@do-not-package@
+        { "/ae browse demo", "Toggle the demo and open Browse modules" },
+        { "/ae sidebar demo", "Show or hide demo entries in the sidebar" },
+        --@end-do-not-package@
     })
     card:Paragraph("Case and punctuation don't matter. /ae rxp focus and /ae rxpfocus do the same thing.", C.textDim, 10)
+    card:Restack()
 
     local groups = {
         {
             title = "Window",
             rows = {
                 {
-                    kind = "choice", label = "Size", desc = "Makes the whole window larger or smaller.",
-                    options = SCALES, width = 100,
-                    get = function() return math.floor((AE.db.window.scale or 1) * 100 + 0.5) end,
+                    kind = "choice", label = "Size", desc = "Sets the size of both AllExtensions windows.",
+                    tip = "The list shows only sizes that fit both windows on your screen. If your saved size is too large, the windows use the largest size listed. Your saved size takes effect again when it fits.",
+                    options = AE.UI.SizeChoices, width = 100,
+                    get = function() return math.floor(AE.UI.Scale() * 100 + 0.5) end,
                     set = function(percent) AE.UI.SetScale(percent / 100) end,
                 },
                 {
-                    kind = "action", label = "Reset the window", button = "Reset",
-                    desc = "Centers the window at normal size.",
+                    kind = "action", label = "Position and size", button = "Reset",
+                    desc = "Centers both windows at 100 %, or at the screen limit if it's lower.",
                     run = function() AE.UI.ResetWindow() end,
                 },
             },
@@ -688,8 +991,7 @@ function Pages.Settings(parent)
             rows = {
                 {
                     kind = "toggle", label = "Show minimap button",
-                    desc = "Shows the AllExtensions button on the minimap.",
-                    tip = "Click the button to open or close the window. Drag it to move it around the minimap. You can also open the window with /ae or from the minimap's addon list if your client has one.",
+                    tip ="Click the button to open or close the window. Drag it to move it around the minimap. You can also open the window with /ae or from the minimap's addon list if your client has one.",
                     get = function() return not AE.db.minimap.hide end,
                     set = function(on) AE.Minimap.SetShown(on) end,
                 },
@@ -700,11 +1002,11 @@ function Pages.Settings(parent)
             rows = {
                 {
                     kind = "toggle", label = "Hide modules for unloaded addons",
-                    desc = "Hides modules marked Not installed or Not loaded.",
+                    desc = "Hides modules marked \"Addon missing\" or \"Not loaded\" from the sidebar.",
                     get = function() return AE.db.ui.onlyUsable and true or false end,
                     set = function(on)
                         AE.db.ui.onlyUsable = on or nil
-                        AE.UI.LayoutTabs()
+                        AE.UI.LayoutSidebar()
                     end,
                 },
             },
@@ -712,19 +1014,21 @@ function Pages.Settings(parent)
     }
 
     local body = CreateFrame("Frame", nil, page)
-    body:SetPoint("TOPLEFT", card, "TOPRIGHT", BODY_GAP, 0)
+    body:SetPoint("TOPLEFT", card.plate, "TOPRIGHT", BODY_GAP, 0)
     body:SetPoint("BOTTOMRIGHT", 0, 0)
     local scroll = W.Scroll(body)
     scroll:SetPoint("TOPLEFT", 0, 0)
     scroll:SetPoint("BOTTOMRIGHT", -18, 0)
-    local rows = FillRows(scroll, groups, parent.contentWidth - S.cardW - BODY_GAP - 18, function() AE:RefreshUI() end)
+    local rows, layout, marks = FillRows(scroll, groups, parent.contentWidth - S.cardW - BODY_GAP - 18, function() AE:RefreshUI() end)
 
-    page.rows = rows -- for the offline tests
+    page.rows, page.card, page.marks, page.scroll = rows, card, marks, scroll -- for the offline tests
     function page:Refresh()
         for _, entry in ipairs(lights) do
             entry.light:Set(StateOf(entry.module))
         end
         for _, row in ipairs(rows) do row:Refresh() end
+        layout()
+        card:Restack()
     end
     return page
 end
