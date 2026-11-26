@@ -1,120 +1,87 @@
 # AllExtensions
 
-Extensions for RestedXP Guides and Almanac, plus quality-of-life helpers, in one window.
-For World of Warcraft: Forever (interface 16001).
+You already use addons, and you know which ones you like. Sometimes you wish two of them worked together. Or you want a small feature that one of your favorite addons doesn't have.
 
-AllExtensions loads modules and shows their options in one window. It includes modules for
-RestedXP Guides, Almanac, and Quality of Life. Each module and integration has its own addon
-folder.
+Meet AllExtensions, a core addon for World of Warcraft: Forever that lets you install modules. Each module is a separate piece of code. It can add a feature to another addon, connect two addons, or add a feature to the game itself.
 
-A module that extends an addon runs only if that addon is loaded. Modules, integrations and
-features turn on and off without a reload. AllExtensions stays quiet in chat.
+- **Choose your modules.** Install only the modules you want. Each module has its own addon folder and page in the window.
+- **Choose what runs.** Use **Enable module** to turn a whole module on or off. You can also turn integrations and individual feature switches on or off without a reload.
+- **Adjust your settings.** Choose options and set numbers on the module's page. Some choices apply to your account and others to one character.
+- **Write your own.** You can write a module or an integration. Both examples are in the [module template](https://github.com/AllExtensions/AllExtensions_Template).
+- **Fork a module.** Choose your fork under **Source** on the module's card. A fork can use the settings it shares with the previous source.
 
-## Modules
+## How it works
 
-| Module | Needs | What it adds |
-| --- | --- | --- |
-| **RestedXP** | RestedXP Guides | Track step quests, see Missing quests and Quests not needed, mark quests needed later and hide lower-level quest icons. |
-| **Almanac** | Almanac | Alt-click or Ctrl-click a quest to route to its pickup, turn-in or objective location when known. |
-| **Quality of Life** | No other addon | See loot competition in the Group Finder, keep gamepad input off at startup and plan turn-in routes with the Shortest Path Forever integration. |
+The core provides one window, a minimap button, switches, and commands for all modules. Each module declares its features and settings. The core draws their controls and saves your choices. A module that extends another addon waits until that addon is loaded. All gameplay features come from modules you install separately.
 
-RestedXP has two integrations, each with its own section on the module's page:
-
-- **Questie.** Marks on Questie's map and minimap icons and in their tooltips, and the
-  filter for lower-level quest icons.
-- **Almanac.** With **Quest chains in Almanac**, middle-click a quest row in a guide panel to
-  open its chain. **Quest chain on middle-click** in the Questie integration adds the same
-  action to Questie quest icons. **Marks in Almanac** adds marks to lists and tooltips.
-
-Quest chains, levels and locations come from Questie. For routes, AllExtensions tries
-Shortest Path Forever, then TomTom, then the game's map pin. The Almanac module uses the
-same routes. Almanac gives destinations by zone name. If AllExtensions cannot match a zone to
-a game map, the route needs Shortest Path Forever.
-
-Quality of Life has an integration for Shortest Path Forever with its own section and
-switch. Click **Plan** to route from where you stand to quests ready to turn in. Questie
-provides turn-in locations, and Shortest Path Forever starts the route.
-
-## Settings
-
-Change the window size, show or hide the minimap button, or hide modules marked
-Not installed or Not loaded.
+An integration connects a module to one more addon. Each integration has its own addon folder and its own section and switch on the module's page.
 
 ## Opening the window
 
-- Type `/ae` or click the minimap button.
-- Set a key under Key Bindings > AllExtensions, or use the minimap's addon list if your client has one.
+Type `/ae` or click the minimap button. You can also set a key under Key Bindings > AllExtensions or use the minimap's addon list if your client has one.
 
-## Commands
+Each module's card shows its description, status, and main commands. For an addon the module extends, Loaded means the addon runs in this session. Not loaded means it is installed but isn't running. Not installed means the game can't find it.
 
-Use `/ae` for the commands below. `/allext` and `/allextensions` work too.
+The card lists integrations under INTEGRATIONS and shared jobs under USES. A shared job lets a module ask the core for a route or for quest data. For routes, the core tries Shortest Path Forever, then TomTom, then the game's map pin. The same module can use any of the three. For quest chains, levels, and locations, the core asks Questie.
+
+Browse modules opens a separate window where you can search your installed modules and the catalog. AllExtensions includes a dated copy of the catalog. When the copy has entries, the window shows its date and lists the catalog modules you haven't installed. For a module you haven't installed, copy the link to its page, install the module, and restart the game.
+
+Open Settings at the bottom of the sidebar. Use it to change the size of both windows, show or hide the minimap button, or hide modules marked "Addon missing" or "Not loaded" from the sidebar. Reset centers both windows at 100% or your screen's limit, whichever is lower.
+
+<details>
+<summary>Commands</summary>
 
 | Command | What it does |
 | --- | --- |
-| `/ae` | Opens or closes the window. |
-| `/ae rxp`, `/ae almanac`, `/ae qol` | Open the RestedXP, Almanac or Quality of Life module. |
-| `/ae settings` | Opens Settings. |
+| `/ae` | Opens or closes the window. `/allext` and `/allextensions` work too. |
+| `/ae <module>` | Opens a module by ID or name. Use `/ae rxp`, `/ae almanac`, `/ae qol`, or `/ae itemtree`. Full names work too, as in `/ae quality of life`. |
+| `/ae settings` | Opens Settings. `/ae options` and `/ae config` do the same. |
 | `/ae minimap` | Shows or hides the minimap button. Add `on` or `show` to show it, or `off` or `hide` to hide it. |
-| `/ae reset` | Centers the window at normal size. |
-| `/ae rxp focus` | Switches between step quests and all quests. Add `on`, `only` or `steps` for step quests, or `off` or `all` for all quests. |
-| `/ae rxp reset` | Runs Reset quest choices. This clears which quests you chose to track, untrack or keep. `forget` works in place of `reset`. |
-| `/ae qol turnins` | Plans a turn-in route while the Shortest Path Forever integration is running. `turnin` and `handins` work in place of `turnins`. |
+| `/ae reset` | Centers both windows at 100% or your screen's limit, whichever is lower. |
 
-Case and punctuation don't matter. `/ae rxp focus`, `/ae rxpfocus` and `/ae RXP-Focus`
-all work. You can use full module names, as in `/ae quality of life`. `/ae options` and
-`/ae config` also open Settings.
+Case and punctuation don't matter. A module's commands work while the module runs. You can leave out the module name if the command name is free. The core's own commands take priority.
 
-While RestedXP is running, `/ae focus` also switches tracking modes. Use `/ae rxp reset`
-for quest choices and `/ae reset` for the window.
+If AllExtensions doesn't recognize a command, it opens the window. If you named a module and its sidebar entry is visible, it opens that module.
 
-If AllExtensions doesn't recognize a command, it opens the window. If you named a
-module that's shown, it opens that module. For example, `/ae rxp focus` opens RestedXP
-if RestedXP Guides is missing and the module is shown.
-
-These RXPQuestFocus shortcuts still work while the RestedXP module is running.
-
-| Shortcut | Same as |
-| --- | --- |
-| `/rxpfocus` | `/ae rxp focus` |
-| `/rxpfocus all` | `/ae rxp focus all` |
-| `/rxpfocus reset` | `/ae rxp reset` |
+</details>
 
 ## Installing
 
-Copy `AllExtensions` and any module or integration folders you want into `Interface\AddOns`.
-Restart the game so it finds the new folders. `AllExtensions` is the core. Each folder whose
-name starts with `AllExtensions_` is a module or an integration.
-
-AllExtensions replaces RXPQuestFocus, AlmanacRoute, GroupFinderLoot and NoGamePad.
-RXPQuestFocus and AlmanacRoute block their matching modules. GroupFinderLoot and NoGamePad
-block their matching features in Quality of Life. Disable the standalone addon and reload.
+`AllExtensions` is the core. Its download holds only that folder. Each module's download holds the module's folder and any integration folders. You can also get the same folders from their repositories. Copy `AllExtensions` and any module or integration folders you want into `Interface\AddOns`. Restart the game so it finds the new folders.
 
 ### Modules from other authors
 
-A module from another author is an addon folder too. Copy it into `Interface\AddOns` and
-restart the game. A module with a new ID gets its own tab when shown. An integration appears
-on its module's page while the module runs.
+Install a module from another author the same way. A module with a new ID gets its own sidebar entry when shown. An integration appears on its module's page while the module runs.
 
-Two folders can offer the same module: the original and a fork. Only one of them runs.
-AllExtensions keeps your source while that folder is available in **Source**. To switch,
-choose another folder on the module's card. Reload if the window asks. A fork can use the
-settings it shares with the previous source.
+If two folders offer the same module, only one runs. Choose the folder under **Source** on the module's card. Reload if the window asks. AllExtensions keeps your choice while that folder is available. A fork can use the settings it shares with the previous source.
+
+The [module author guide](docs/MODULES.md) describes what the core expects from a module. You can copy a module and an integration from the [module template](https://github.com/AllExtensions/AllExtensions_Template).
+
+## Modules by the author of AllExtensions
+
+Each module has its own download. Install the folders you want. Each repository has a README with the module's features, settings, and commands.
+
+| Module | Extends | What it does |
+| --- | --- | --- |
+| [RestedXP](https://github.com/AllExtensions/AllExtensions_RestedXP) | RestedXP Guides | Keeps your quest tracker in step with the guide and shows which quests it needs. |
+| [Almanac](https://github.com/AllExtensions/AllExtensions_Almanac) | Almanac | Route to quests in Almanac's list. |
+| [Quality of Life](https://github.com/AllExtensions/AllExtensions_QoL) | No other addon | Small helpers for everyday play. |
+| [ItemTree](https://github.com/AllExtensions/AllExtensions_ItemTree) | ItemTree | See profit on recipe cards in ItemTree's Professions tab. |
+
+RestedXP has integrations for Questie and Almanac. Quality of Life has an integration for Shortest Path Forever.
 
 ## Working on it
 
 ```
 AllExtensions/                    the core: finds and loads modules, keeps saved settings, draws the window
   Core/                           modules and integrations, features and settings, shared jobs, commands
-  UI/                             the window: theme, widgets, pages, tabs, minimap button
+  UI/                             the window: theme, widgets, pages, sidebar, Browse modules, minimap button
   Assets/                         textures, generated by tools/make_assets.py
   Libs/                           LibStub, CallbackHandler-1.0, LibDataBroker-1.1
-examples/                         an example module and integration for authors
 tests/                            offline tests and a preview renderer; addons/ holds modules for the tests
 tools/                            asset generator, build, install and release scripts
 docs/                             the module contract, the writing rules, the CurseForge description and logo
 dist/                             build output (zips, preview pictures)
-legacy/                           the standalone addons this grew out of, as they were (two of them,
-                                  TitanGoldRate and RXPTooltipGuard, were not carried over); local only, not in git
 ```
 
 Each module has its own Git repository. AllExtensions has no `modules` folder or submodules.
@@ -126,6 +93,8 @@ with the repository's name:
     git clone https://github.com/AllExtensions/AllExtensions_Almanac
     git clone https://github.com/AllExtensions/AllExtensions_QoL
     git clone https://github.com/AllExtensions/AllExtensions_ItemTree
+    git clone https://github.com/AllExtensions/AllExtensions_Template
+    git clone https://github.com/AllExtensions/AllExtensions_Catalog
 
 | Repository | What it holds |
 | --- | --- |
@@ -133,10 +102,16 @@ with the repository's name:
 | `AllExtensions_Almanac` | the Almanac module |
 | `AllExtensions_QoL` | the Quality of Life module and its integration for Shortest Path Forever |
 | `AllExtensions_ItemTree` | the ItemTree module |
+| `AllExtensions_Template` | the example module and its integration for RestedXP Guides |
+| `AllExtensions_Catalog` | the repository list in `modules.txt`, a README, and the workflow that checks pull requests |
 
 The tests and the install and build scripts use addon folders at the root of AllExtensions
 and at the root of every folder named `AllExtensions_<module>` next to it. Each addon folder
 needs a TOC file with the same name as the folder.
+
+The tools skip `AllExtensions_Template` and `AllExtensions_Catalog` when looking for module
+repositories. The tests need the template for the example module scenario. `tools/catalog.py`
+reads the list from `../AllExtensions_Catalog/modules.txt`.
 
 To change a module, commit and push the change in its repository. No commit in AllExtensions
 is needed.
@@ -154,7 +129,9 @@ against `tests/wowstub.lua`, a strict stand-in for the game's API, and runs the 
 `tests/scenarios.lua`. It catches typos, nil arguments and broken logic. It cannot tell whether
 another addon's internals still look the way a module expects; that needs the game.
 
-**Preview.** `.venv/bin/python tests/render.py` draws every tab to a PNG in `dist/preview/`
+`.venv/bin/python -m unittest tests/test_catalog.py` tests `tools/catalog.py`, which checks module repositories for the catalog and writes `AllExtensions/Core/CatalogData.lua`.
+
+**Preview.** `.venv/bin/python tests/render.py` draws every page opened from the sidebar and the Browse modules window to a PNG in `dist/preview/`
 from the stand-in's layout, to check spacing and overflow without starting the game. It is not
 a screenshot: game icons are placeholder squares and the font differs.
 
@@ -170,7 +147,7 @@ them as they are.
 **Install.** `python3 tools/install.py` copies every addon folder into the game's AddOns
 folder. The default is `/Applications/World of Warcraft/_forever_/Interface/AddOns`.
 Use `--addons <path>` for another AddOns folder. `--examples` also installs the example module
-and integration.
+and its integration from `../AllExtensions_Template`.
 
 ### Branches and pull requests
 
@@ -180,6 +157,8 @@ and integration.
 - If a fix for the released version can't wait for `develop`, branch `hotfix/<version>` from `main`, commit the fix there and run the release from that branch. Hotfixes must be full releases. After the upload and push, the script merges `main` into `develop` and handles conflicts in the TOC version line and `CHANGELOG.md`. If other conflicts remain, resolve them, commit and push `develop`. The release is already uploaded and tagged.
 
 ### Releasing
+
+Before you release the core, run `python3 tools/catalog.py write`. It refreshes `AllExtensions/Core/CatalogData.lua` from `../AllExtensions_Catalog/modules.txt` when that list exists. Review the diff and commit any change to the data file on its own.
 
 Run `python3 tools/release.py <x.y.z>` from `develop` or `hotfix/<version>` to release the core. To release one module, run `python3 tools/release.py <x.y.z> --module <name>` from the core repository with the module repository on `main`. Each repository has its own version, `CHANGELOG.md`, `v<version>` tags and CurseForge project. You can also pass `major`, `minor` or `patch` to raise the last full release version.
 
@@ -213,10 +192,11 @@ Set the project description, logo and summary by hand on CurseForge. The script 
 
 A module is an addon folder of its own. It declares features and settings. AllExtensions keeps
 their state, draws them in the window and decides when the module's code runs.
-`docs/MODULES.md` is the contract, and `examples/` has a module and an integration to copy.
+`docs/MODULES.md` is the contract. The example module and its integration are in the
+[module template](https://github.com/AllExtensions/AllExtensions_Template).
 
-1. Copy `examples/AllExtensions_Example`. Rename the folder and its TOC file, and set your own
-   id in `## X-AllExtensions-Module:`.
+1. Select **Use this template** in the template repository. Rename the `AllExtensions_Example`
+   folder and its TOC file. Set your own id in `## X-AllExtensions-Module:`.
 2. Declare what it does:
 
    ```lua
@@ -244,8 +224,8 @@ To fork a module, copy its folder. Rename the folder and its TOC file, and keep
 
 ## Credits
 
-- The look of the window follows OneForAll by Smoergi: a dark plate, bronze lines,
-  browser-style tabs. No code or artwork was taken from it (OneForAll is GPL-3.0-or-later);
+- The look of the window follows OneForAll by Smoergi: a dark plate and bronze lines.
+  No code or artwork was taken from it (OneForAll is GPL-3.0-or-later);
   the textures here are generated by `tools/make_assets.py`.
 - The Group Finder loot rules (who competes for which armor and stats) are modeled on
   BetterGroupFinder by Ibona93.

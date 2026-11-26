@@ -3,9 +3,11 @@
 This is the contract between AllExtensions and a module: what a module's folder must contain,
 what it may call, and what AllExtensions does in return. It describes API 1.
 
-`examples/` contains a module (`AllExtensions_Example`) and its integration
-(`AllExtensions_Example_RestedXP`). The modules that ship with AllExtensions follow the
-same rules. Each has its own repository, cloned next to AllExtensions.
+The example module (`AllExtensions_Example`) and its integration
+(`AllExtensions_Example_RestedXP`) are in the
+[module template](https://github.com/AllExtensions/AllExtensions_Template). The modules
+that ship with AllExtensions follow the same rules. Each has its own repository, cloned
+next to AllExtensions.
 
 ## The parts
 
@@ -64,13 +66,14 @@ Example.lua
 | `Dependencies` | yes | `AllExtensions`, then the module's own addon if it has one. |
 | `X-AllExtensions-API` | yes | The API the module was written for: `1`. A module for a newer API than the installed AllExtensions is listed as "Needs update" and not loaded. |
 | `X-AllExtensions-Module` | yes | The module's id: lowercase letters, digits and hyphens, starting with a letter. Saved settings and `/ae <id>` use it. `settings`, `options`, `config`, `minimap` and `reset` are taken. |
-| `X-AllExtensions-Name` | no | The name on the tab. Without it the TOC's `Title`. |
+| `X-AllExtensions-Name` | no | The module's name throughout AllExtensions. The `/ae` command also accepts this name. If omitted, AllExtensions uses `Title` from the module's TOC. |
 | `X-AllExtensions-Addon` | no | The folder name of the module's own addon. The module is loaded once that addon is loaded. |
 | `X-AllExtensions-AddonTitle` | no | That addon's name as people know it, for "RestedXP Guides is not installed". |
-| `X-AllExtensions-AddonIcon` | no | A texture inside that addon, for the tab when the addon's TOC has no `IconTexture`. |
+| `X-AllExtensions-AddonIcon` | no | A texture inside the addon the module extends. The module's sidebar entry and card use this texture when that addon is installed and its TOC has no `IconTexture`. If neither icon is available, they use the module's own `IconTexture`. |
 | `X-AllExtensions-Uses` | if used | The shared jobs the module asks, separated by commas: `questdata, route`. |
 | `X-AllExtensions-Conflicts` | no | List conflicting addon folder names, separated by commas. A loaded addon blocks the module. During startup, a loadable addon that starts with the game can also block it. |
-| `Title`, `Notes`, `Author`, `Version`, `IconTexture` | | `Notes` supplies the card description. The card shows `Author` and `Version` when set. `Title` is a fallback for `X-AllExtensions-Name`. `IconTexture` supplies the icon when no icon from the module's own addon is available. |
+| `IconTexture` | yes | Use a game icon (`Interface\Icons\...`) or a picture file in the module's folder (`Interface\AddOns\<the module's folder>\...`). Before the module is installed, the Browse modules window shows its game icon or a question mark in place of a picture file. The core checks only that the line is present. An installed module without this line does not run. Its page shows "Module load error" with the text "The TOC needs IconTexture." A module for a newer API still shows "Needs update". An integration may leave the line out. |
+| `Title`, `Notes`, `Author`, `Version` | | `Notes` supplies the card description. The card shows `Author` and `Version` when set. `Title` is a fallback for `X-AllExtensions-Name`. |
 
 An integration adds `X-AllExtensions-Integration`. Set `X-AllExtensions-Module` to the parent
 module's ID and `X-AllExtensions-Addon` to the addon it connects to.
@@ -359,11 +362,48 @@ the feature handle `f` for these calls. It cannot tell whether another addon sti
 way a module expects. That needs the game.
 `tests/scenarios.lua` has a scenario for the example module to copy from.
 
-`python3 tools/install.py --examples` also installs the example module and its integration.
+`python3 tools/install.py --examples` also copies the example module and its integration
+from `../AllExtensions_Template` into the game's AddOns folder.
+
+## Getting into the catalog
+
+The catalog lists modules from GitHub repositories. When the catalog copy has entries,
+Browse modules shows its date and lists the modules in it that you haven't installed.
+
+To start a module, select **Use this template** in the
+[module template repository](https://github.com/AllExtensions/AllExtensions_Template).
+
+| What the check reads | Rule |
+| --- | --- |
+| Addon folders | Include at least one module or integration. Put each addon folder at the top of the repository with a TOC named `<folder>.toc`. |
+| Loading | Set `LoadOnDemand: 1`. Set `X-AllExtensions-API` to a whole number from 1 to the core's API version. |
+| Module and integration ids | Start with a lowercase letter. Use only lowercase letters, digits, and hyphens. |
+| Module ids | Give each module in the repository a different id. The core reserves `settings`, `options`, `config`, `minimap`, and `reset`. |
+| Integration ids | Within the repository, give each integration of the same module a different id. |
+| Module icon | Set `IconTexture` to a game icon or a picture file in the module's addon folder. Include the picture file in the repository if you use one. |
+| Integration TOC | Set `X-AllExtensions-Addon` to the folder name of the addon the integration connects to. |
+| Shared jobs | In `X-AllExtensions-Uses`, list only jobs the core provides. |
+| Size limits | Each TOC can be up to 64 KB, with up to 1,000 characters per value. The repository zip can be up to 50 MB with up to 20,000 entries, counting files and folders. |
+
+Add one line to `modules.txt` with your repository address, `https://github.com/<owner>/<repository>`.
+Open a pull request in the [catalog repository](https://github.com/AllExtensions/AllExtensions_Catalog).
+The pull request runs `tools/catalog.py check` from the core repository. The check downloads
+your repository as a zip from GitHub. It reads only TOC files and file names in memory.
+It never runs code from your repository.
+
+If another listed repository offers the same module id, the check reports a note. The note
+does not fail the check. The maintainer chooses which entry to use and merges by hand.
+
+The game can't read the catalog online. Before a release, `python3 tools/catalog.py write`
+writes a dated copy for the core. After the merge, your module appears in Browse modules
+with the next release of AllExtensions.
+
+For a module you haven't installed, Browse modules links to its CurseForge page if the
+module TOC has `X-Curse-Project-ID`. Otherwise it links to the repository page. This field
+is optional for the catalog. Use the project number under About Project on CurseForge.
 
 ## Not in API 1
 
 - Settings that hold a text or a key binding.
 - Providers of a shared job from outside the core.
 - New shared jobs from a module.
-- A catalog of modules and a browser in the game.
