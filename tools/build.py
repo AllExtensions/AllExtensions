@@ -15,7 +15,7 @@ LICENSE.txt and CHANGELOG.md go into that folder. A module repository gets its C
 at its first release (tools/release.py); until then its zip has none.
 
 An addon folder is a folder with a TOC of its own name, at the top of this repository or of a
-module repository (tools/addons.py). The folders under examples/ and tests/ are not packed.
+module repository (tools/addons.py). The template and catalog repositories and the folders under tests/ are not packed.
 
 The lines of a Lua file between "--@do-not-package@" and "--@end-do-not-package@" are packed
 as empty lines (tools/addons.py). tools/install.py copies them as they are. The tests run on
@@ -32,6 +32,7 @@ import sys
 import zipfile
 
 import addons
+import catalog
 
 ROOT = addons.ROOT
 SKIP = re.compile(r"\.(bak|orig|tmp|psd|xcf)$|(^|/)(\.|Thumbs\.db$|desktop\.ini$)", re.IGNORECASE)
@@ -146,6 +147,8 @@ def build(repo=ROOT, skip_tests=False):
 
     print("%s %s: %d addon folder(s), %d files, %d KB"
           % (main, version, len(found), len(entries), round(os.path.getsize(zip_path) / 1024)))
+    if repo == ROOT:
+        print("Catalog data: %s, %d module(s)" % catalog.data_summary(os.path.join(ROOT, "AllExtensions", "Core", "CatalogData.lua")))
     print(zip_path)
     return zip_path
 
