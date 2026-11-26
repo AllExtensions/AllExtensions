@@ -45,6 +45,7 @@ also holds for what module authors read (`docs/MODULES.md`).
 | current steps, step quests, all quests | active steps, "the quests of the steps you are on" |
 | Missing quests, Unavailable quests, Quests not needed | unneeded quests, "quests too high", "locked quests" for level |
 | mark | badge or logo for the RXP sign |
+| quests needed later (in a label), quests the guide needs later (in a sentence) | upcoming quests, future quests |
 | lower-level quests | low quests |
 | turn on, turn off (in sentences) | switch on. "Enable" is for the game's AddOns list and for the label of a module's master switch, `Enable module`. |
 | Loaded, Not loaded, Not installed | found, not enabled |
@@ -58,9 +59,16 @@ also holds for what module authors read (`docs/MODULES.md`).
 
 | Text | Rule | Example |
 | --- | --- | --- |
-| Label | Sentence case, no period. A switch label reads right with the switch on and off. A row indented under a parent switch names the thing it shows. A feature's label is a switch label; a setting's label names the value. | `Enable module`, `Missing quests`, `Key to hold` |
-| Line under a label | One sentence that says what happens. It is one line and gets cut off: about 90 characters for a plain switch, 85 when indented, 75 beside a button, 60 beside a dropdown. | `Centers the window at normal size.` |
-| Tooltip | The details and the exceptions the player needs to act. Two to four short sentences. | `Leave it off if you play with a gamepad.` |
+| Label | Sentence case, no period. It is clear without the line under it. Its shape depends on the control: see the next five rows. | |
+| Switch label | A verb phrase that says what the addon does while the switch is on. It completes "When this is on, AllExtensions will …" and starts with one of the label verbs below. | `Hide lower-level quest icons` |
+| Switch label under a parent switch | The name of the thing the row shows, as the screen names it. No verb: the parent switch has it. | `Missing quests` under `Show guide panels` |
+| Setting label | A noun that names the value, never a verb. The label and the value read as a pair. | `Key to hold`, `Size` |
+| Action label | A noun that names what the button acts on. The button is one verb. The button and the label read as a command. | `Quest choices` beside `Reset` |
+| Option of a choice | A fragment, no period. All options of one setting have the same form. | `Alt`, `Ctrl` |
+| Section title | One or two words, a noun. A module's section has the module's name. An integration's section has its addon's name. | `Window` |
+| Line under a label | One sentence that starts with a present-tense verb. It says what happens while the switch is on, what the value sets, or what the button does. It adds a fact the label does not have: the place, the trigger, what is covered or left out, what you lose. A line that only repeats the label is left out. Aim for one line (about 85 characters for a plain switch, 75 when indented, 80 beside a button, and 65 beside a dropdown). Longer text wraps onto the next line, and the row grows. | `Sets the size of both AllExtensions windows.` |
+| Tooltip | The details and the exceptions the player needs to act: how to use it, what it leaves out, the reason for a limit, what turning it off does when the player can't guess it. It repeats nothing from the label or the line under it. Up to four short sentences. | `Leave it off if you play with a gamepad.` |
+| Note | For a feature without a switch: it has no row, so a note says what it does. One sentence, two at most. A feature that acts differently by case gets one note per case: the case or the name on the screen, a colon, what happens. A note repeats nothing from the module's card, a label, or what the feature itself shows on the screen. Three notes at most in a section. | `Finished quest in your quest log: route to where you turn it in.` |
 | Card of a module | The description is the `## Notes:` line of the module's TOC and stays general: one or two sentences. Nothing lists the modules by hand: they come from the addon folders. | `Route to quests in Almanac's list.` |
 | Command summary | Starts with a capital verb, no period, one line of about 40 characters. | `Open a module` |
 | Mouse hint | The input, a colon, a lowercase action, no period. | `Right-click: open quest details` |
@@ -68,6 +76,36 @@ also holds for what module authors read (`docs/MODULES.md`).
 | Error | What failed, or what blocks the action. Ends with a period. | `Can't abandon quests in combat.` |
 | Panel row | The quest and its state first, then the next action and the place. A row is about 40 characters wide: shorter is better here than anywhere else. | `Pick up: ` and the place |
 | Confirmation | Asks about the action and what it affects. A hint says "asks first" only where the action really asks. | `Abandon %s the guide no longer needs?` |
+
+## Rows on a page
+
+The rules for labels and the lines under them follow Apple's Human Interface Guidelines:
+[Writing](https://developer.apple.com/design/human-interface-guidelines/writing),
+[Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles) and
+[Pop-up buttons](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons).
+
+- A label does not repeat the name of its section, its module or its parent row. In the
+  Almanac section: `Open quest chains`, not "Quest chains in Almanac".
+- On means the label happens. No label has "Don't", "No" or "Disable". `Hide` and
+  `Keep … off` are fine where hiding or holding is what the feature does.
+- A switch label never starts with Enable, Use, Allow, Toggle or Turn on. `Enable module` is
+  the one exception.
+- The line under a label says what happens while the switch is on. It says nothing about off.
+- No filler: "allows you to", "lets you", "simply", "this option", "when enabled".
+- A text that points to another row quotes its label and names its section, in the form the
+  core uses: `Needs "Open quest chains" in Almanac.`
+
+A switch label starts with one of these verbs. Each has one meaning. A new verb gets a row
+here before a label uses it.
+
+| Label verb | Meaning | Example |
+| --- | --- | --- |
+| Show | The addon adds something of its own to the screen. | `Show guide panels` |
+| Hide | The addon removes something the game or another addon shows. | `Hide lower-level quest icons` |
+| Mark | The addon puts the RXP mark on something already on the screen. | `Mark map icons` |
+| Track | The addon changes what the quest tracker follows. | `Track only step quests` |
+| Open | A click opens a window or a page. | `Open quest chains` |
+| Keep | The addon holds a game setting at one value. | `Keep gamepad input off` |
 
 ## Voice
 

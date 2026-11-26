@@ -134,7 +134,7 @@ lifecycle functions or in callbacks registered through `f`.
 ```lua
 M:Feature({
     id = "level-note",
-    label = "Note when you gain a level",
+    label = "Show a note when you gain a level",
     desc = "Shows your new level in the middle of the screen.",
     start = function(f)
         f:Event("PLAYER_LEVEL_UP", function(event, level) Show(level) end)
@@ -261,7 +261,7 @@ M.shared.lines = {}
 -- the integration
 I:Feature({
     id = "guide-name",
-    label = "Guide name in the level note",
+    label = "Show guide name in the level note",
     on = function() I.module.lines.rxp = GuideLine end,
     off = function() I.module.lines.rxp = nil end,
 })
