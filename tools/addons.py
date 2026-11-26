@@ -30,11 +30,13 @@ TEMPLATE, CATALOG = "AllExtensions_Template", "AllExtensions_Catalog"
 
 def module_repos(root=ROOT):
     """The folders named AllExtensions_<module> next to this repository. The template and the
-    catalog are not modules."""
+    catalog are not modules. Neither is a folder that is no clone and holds no addon folder,
+    such as a folder of pictures."""
     beside = os.path.dirname(root)
-    return [os.path.join(beside, name) for name in sorted(os.listdir(beside))
-            if name.startswith("AllExtensions_") and name not in (TEMPLATE, CATALOG)
-            and os.path.join(beside, name) != root and os.path.isdir(os.path.join(beside, name))]
+    paths = [os.path.join(beside, name) for name in sorted(os.listdir(beside))
+             if name.startswith("AllExtensions_") and name not in (TEMPLATE, CATALOG)]
+    return [path for path in paths if path != root and os.path.isdir(path)
+            and (os.path.exists(os.path.join(path, ".git")) or addon_folders(path))]
 
 
 def template_repo(root=ROOT):
