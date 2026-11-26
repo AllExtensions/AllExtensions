@@ -112,7 +112,7 @@ examples/                         an example module and integration for authors
 tests/                            offline tests and a preview renderer; addons/ holds modules for the tests
 tools/                            asset generator, build, install and release scripts
 docs/                             the module contract, the writing rules, the CurseForge description and logo
-dist/                             build output (zip, preview pictures)
+dist/                             build output (zips, preview pictures)
 legacy/                           the standalone addons this grew out of, as they were (two of them,
                                   TitanGoldRate and RXPTooltipGuard, were not carried over); local only, not in git
 ```
@@ -160,13 +160,10 @@ a screenshot: game icons are placeholder squares and the font differs.
 
 **Textures.** `python3 tools/make_assets.py` writes all files in `Assets/`.
 
-**Build.** `python3 tools/build.py` runs the tests and packs every addon folder into
-`dist/AllExtensions-<version>.zip` for upload. The version comes from the core's TOC. The
-tests run with `.venv/bin/python` when the repository has a `.venv` folder. Otherwise, they
-run with the Python that runs the build script.
+**Build.** `python3 tools/build.py` runs the tests once and writes one zip per repository into `dist/`. The core zip is `AllExtensions-<version>.zip`. Each module zip is `AllExtensions_<module>-<version>.zip`. The version comes from the TOC of the addon folder with the same name as the repository. All addon folders at the top of that repository must have the same version in their TOCs. The tests run with `.venv/bin/python` when that file exists in the core repository. Otherwise, they run with the Python that runs the build script.
 
 Lua lines between a `--@do-not-package@` line and a `--@end-do-not-package@` line are for
-development only: a demo, a test command. The zip has empty lines in their place, and the
+development only: a demo, a test command. Each zip has empty lines in their place, and the
 build runs the tests without them (`tests/run_tests.py --packed`). `tools/install.py` copies
 them as they are.
 
@@ -184,29 +181,33 @@ and integration.
 
 ### Releasing
 
-Run `python3 tools/release.py <x.y.z>` from `develop` or `hotfix/<version>`. You can also pass `major`, `minor` or `patch` to raise the last full release version.
+Run `python3 tools/release.py <x.y.z>` from `develop` or `hotfix/<version>` to release the core. To release one module, run `python3 tools/release.py <x.y.z> --module <name>` from the core repository with the module repository on `main`. Each repository has its own version, `CHANGELOG.md`, `v<version>` tags and CurseForge project. You can also pass `major`, `minor` or `patch` to raise the last full release version.
 
-1. If `CHANGELOG.md` has no `## <version>` section, the script writes a draft from commit subjects in AllExtensions and its module repositories since the last release, then stops. It leaves `docs`, `tests`, `tools`, `repo`, `release` and `ci` commits out of the notes. Rewrite the section for players using `docs/WRITING.md` and delete the draft line and any other HTML comments in the section.
-2. Run the command again. The script checks the branch, working tree, and tags. It checks
-   whether the current branch or `main` is behind `origin`. Each module repository must be
-   on its `main` branch, have no uncommitted changes, and be at the same commit as `main` on
-   its remote. The download holds each module as it is at that commit. The release tag's
-   message lists the commit of each module in the download. The script reads the CurseForge
-   game versions with your API token, sets `## Version:` in the core's TOC, and runs
-   `tools/build.py` to test and pack the zip. It then shows a summary and asks for confirmation.
-   Change a module's version in its own repository.
-3. Once confirmed, the script commits `[🌱] release: <version>`, fast-forwards `main` for a full release and tags the release. It uploads the zip and the changelog section to CurseForge. The game version comes from `## Interface:` in the TOC (`16001` means WoW Forever `1.60.1`). It pushes the release branch and tag together with `main` for a full release. Versions ending in `-beta.N` or `-alpha.N` are tagged on `develop` and uploaded as beta or alpha.
+On each run, the Git checks cover only the repository you release. The script checks the branch, working tree, and tags. It checks whether the current branch or `main` is behind `origin`.
+
+1. If `CHANGELOG.md` has no `## <version>` section, the script writes a draft from that repository's commit subjects and stops. It creates the file if the module has none. Rewrite the section for players using `docs/WRITING.md` and delete the draft line and any other HTML comments in the section.
+2. Run the command again. The script reads the CurseForge game versions with your API token and sets `## Version:` in every addon TOC for that release. It tests the core and all modules, then packs only the repository you release. It then shows a summary and asks for confirmation.
+3. Once confirmed, the script commits any TOC and changelog changes as `[🌱] release: <version>`. It fast-forwards `main` for a full core release and tags the release `v<version>`. It uploads the zip and the changelog section to that repository's CurseForge project. It pushes the release branch and tag together with `main` for a full release.
+
+The draft for a full release covers commits since the last full release. For a beta or alpha, it covers commits since the last release of any kind. With no earlier tag of that kind, it starts at the first commit. It leaves `docs`, `tests`, `tools`, `repo`, `release` and `ci` commits out of the notes.
+
+The game version comes from `## Interface:` in the TOC (`16001` means WoW Forever `1.60.1`). Versions ending in `-beta.N` or `-alpha.N` are uploaded as beta or alpha. The core tags these versions on `develop`. A module tags every release on `main`.
 
 If the upload or release push fails, fix the cause and run the same command again. The script resumes from the local tag and skips the upload if it already recorded it.
 
-- `--dry-run` checks and builds, then restores the core's TOC and stops before confirmation. It skips the commit, tag, upload and push. If the changelog section is missing, it prints the draft and stops before building.
+- `--module <name>` takes a module ID (`rxp`, `almanac`, `qol`, or `itemtree`) or a repository folder name such as `AllExtensions_RestedXP`.
+- `--dry-run` checks and builds, then restores the TOCs it changed and stops before confirmation. It skips the commit, tag, upload and push. If the changelog section is missing, it prints the draft and stops before building.
 - `--yes` skips confirmation.
-- `--github-release` also creates a GitHub release with the zip.
+- `--github-release` also creates a GitHub release with the zip. This option works only for the core.
 - `--game-version 1.60.1` picks the CurseForge game version by hand.
 
-**Setup.** Add `## X-Curse-Project-ID: <id>` to the core's TOC. The ID is under About Project on the CurseForge page. Put a CurseForge API token in the `CF_API_TOKEN` environment variable. Or add `CF_API_TOKEN=<token>` as a line in `.env` in the repository's top folder. `.gitignore` lists `.env`, so git ignores it. [Create a CurseForge API token](https://authors.curseforge.com/#/settings/api-tokens).
+**Setup.** Add `## X-Curse-Project-ID: <id>` to the core's TOC. In each module repository, add that project's ID to the TOC of the module's own folder, such as `AllExtensions_RestedXP/AllExtensions_RestedXP.toc`. The ID is under About Project on the CurseForge page.
 
-Set the project description, logo and summary by hand on CurseForge. The script uploads files only. The description is in `docs/curseforge-description.md`, and `tools/make_assets.py` writes the 400x400 logo to `docs/curseforge-logo.png`. Use "Quest tools for RestedXP Guides, routing for Almanac, and Group Finder loot estimates" as the summary.
+In the module's TOC, use `## X-Curse-Required: <slugs>` for AllExtensions and any addon the module extends. Use `## X-Curse-Optional: <slugs>` for the addons its integrations connect. A slug is the last part of a project's address on CurseForge. Separate slugs with commas. CurseForge lists these projects on the file as required and optional dependencies. The script needs at least one required slug to upload a module.
+
+Use one CurseForge API token for all projects. Add `CF_API_TOKEN=<token>` as a line in `.env` in the core repository's top folder. `.gitignore` lists `.env`, so git ignores it. [Create a CurseForge API token](https://authors.curseforge.com/#/settings/api-tokens).
+
+Set the project description, logo and summary by hand on CurseForge. The script uploads files only. Each repository has its own `docs/curseforge-description.md`. For the core, `tools/make_assets.py` writes the 400x400 logo to `docs/curseforge-logo.png`. Use the first sentence of `docs/curseforge-description.md` as a module's summary and "A core addon for World of Warcraft: Forever that runs modules to extend or connect addons" as the core's summary.
 
 ### Writing a module
 

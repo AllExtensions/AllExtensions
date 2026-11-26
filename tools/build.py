@@ -4,10 +4,15 @@
     python3 tools/build.py --skip-tests
 
 Runs the offline tests, checks every addon folder (the files its TOC lists exist, every Lua
-file is listed) and writes dist/AllExtensions-<version>.zip. The version is read from the
-core's TOC. The zip holds one folder per addon: AllExtensions from this repository, and each
-module and integration from the module repositories next to this one. LICENSE.txt and
-CHANGELOG.md go into the AllExtensions folder.
+file is listed) and writes one zip per repository into dist/. AllExtensions-<version>.zip
+holds the core, the AllExtensions folder of this repository. Each module repository next to
+this one gets AllExtensions_<module>-<version>.zip, with the module's folder and the folders
+of its integrations.
+
+Each repository has a version of its own. It is read from the TOC of the folder the
+repository is named after, and every TOC of the repository has to name the same version.
+LICENSE.txt and CHANGELOG.md go into that folder. A module repository gets its CHANGELOG.md
+at its first release (tools/release.py); until then its zip has none.
 
 An addon folder is a folder with a TOC of its own name, at the top of this repository or of a
 module repository (tools/addons.py). The folders under examples/ and tests/ are not packed.
@@ -74,21 +79,41 @@ def check_toc(name, folder):
         sys.exit("The TOC of %s needs '## LoadOnDemand: 1'." % name)
 
 
-def build(skip_tests=False):
-    """Checks, tests and packs. Returns the path of the zip."""
-    found = addons.addons()
+def main_folder(repo):
+    """The addon folder a repository is named after: AllExtensions in this repository,
+    AllExtensions_<module> in a module repository. Its TOC holds the repository's version and
+    its CurseForge project."""
+    name = "AllExtensions" if repo == ROOT else os.path.basename(repo)
+    if not os.path.isfile(os.path.join(repo, name, name + ".toc")):
+        sys.exit("%s has no addon folder named %s." % (repo, name))
+    return name
 
-    core_toc = os.path.join(ROOT, "AllExtensions", "AllExtensions.toc")
-    version = re.search(r"(?m)^## Version:\s*(\S+)\s*$", read(core_toc))
+
+def toc_version(toc_path):
+    version = re.search(r"(?m)^## Version:\s*(\S+)\s*$", read(toc_path))
     if not version:
-        sys.exit("No '## Version:' line in %s" % core_toc)
-    version = version.group(1)
+        sys.exit("No '## Version:' line in %s" % toc_path)
+    return version.group(1)
 
+
+def build(repo=ROOT, skip_tests=False):
+    """Checks, tests and packs one repository: this one, or a module repository. Returns the
+    path of its zip. The tests always cover the core and every module."""
+    main = main_folder(repo)
+    found = [(name, os.path.join(repo, name)) for name in addons.addon_folders(repo)]
+
+    version = toc_version(os.path.join(repo, main, main + ".toc"))
     for name, folder in found:
         check_toc(name, folder)
+        other = toc_version(os.path.join(folder, name + ".toc"))
+        if other != version:
+            sys.exit("The TOC of %s has version %s, the TOC of %s has %s." % (name, other, main, version))
 
-    if not re.search(r"(?m)^## " + re.escape(version) + r"\s*$", read(os.path.join(ROOT, "CHANGELOG.md"))):
-        sys.exit("CHANGELOG.md has no section '## %s'." % version)
+    changelog = os.path.join(repo, "CHANGELOG.md")
+    # A module repository that was never released has no CHANGELOG.md yet.
+    has_changelog = repo == ROOT or os.path.isfile(changelog)
+    if has_changelog and not re.search(r"(?m)^## " + re.escape(version) + r"\s*$", read(changelog)):
+        sys.exit("CHANGELOG.md of %s has no section '## %s'." % (main, version))
 
     if not skip_tests:
         python = os.path.join(ROOT, ".venv", "bin", "python")
@@ -102,12 +127,13 @@ def build(skip_tests=False):
         for file in files_in(folder):
             if not SKIP.search(file):
                 entries.append((os.path.join(folder, file), name + "/" + file))
-    entries.append((os.path.join(ROOT, "LICENSE"), "AllExtensions/LICENSE.txt"))
-    entries.append((os.path.join(ROOT, "CHANGELOG.md"), "AllExtensions/CHANGELOG.md"))
+    entries.append((os.path.join(repo, "LICENSE"), main + "/LICENSE.txt"))
+    if has_changelog:
+        entries.append((changelog, main + "/CHANGELOG.md"))
 
     dist = os.path.join(ROOT, "dist")
     os.makedirs(dist, exist_ok=True)
-    zip_path = os.path.join(dist, "AllExtensions-%s.zip" % version)
+    zip_path = os.path.join(dist, "%s-%s.zip" % (main, version))
     if os.path.exists(zip_path):
         os.remove(zip_path)
     packed = [(path, entry, packed_lua(path) if entry.lower().endswith(".lua") else None) for path, entry in entries]
@@ -118,8 +144,8 @@ def build(skip_tests=False):
             else:
                 archive.writestr(zipfile.ZipInfo.from_file(path, entry), lua, zipfile.ZIP_DEFLATED, 9)
 
-    print("AllExtensions %s: %d addon folders, %d files, %d KB"
-          % (version, len(found), len(entries), round(os.path.getsize(zip_path) / 1024)))
+    print("%s %s: %d addon folder(s), %d files, %d KB"
+          % (main, version, len(found), len(entries), round(os.path.getsize(zip_path) / 1024)))
     print(zip_path)
     return zip_path
 
@@ -128,7 +154,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--skip-tests", action="store_true",
                         help="pack without running the tests (when lupa is not installed)")
-    build(parser.parse_args().skip_tests)
+    skip_tests = parser.parse_args().skip_tests
+    # One run of the tests covers every repository.
+    for at, repo in enumerate(addons.addon_places()):
+        build(repo, skip_tests or at > 0)
 
 
 if __name__ == "__main__":
