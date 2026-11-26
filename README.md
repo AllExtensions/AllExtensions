@@ -207,7 +207,7 @@ In the module's TOC, use `## X-Curse-Required: <slugs>` for AllExtensions and an
 
 Use one CurseForge API token for all projects. Add `CF_API_TOKEN=<token>` as a line in `.env` in the core repository's top folder. `.gitignore` lists `.env`, so git ignores it. [Create a CurseForge API token](https://authors.curseforge.com/#/settings/api-tokens).
 
-Set the project description, logo and summary by hand on CurseForge. The script uploads files only. Each repository has its own `docs/curseforge-description.md`. For the core, `tools/make_assets.py` writes the 400x400 logo to `docs/curseforge-logo.png`. Use the first sentence of `docs/curseforge-description.md` as a module's summary and "A core addon for World of Warcraft: Forever that runs modules to extend or connect addons" as the core's summary.
+Set the project description, logo and summary by hand on CurseForge. The script uploads files only. Each repository has its own `docs/curseforge-description.md`. For the core, `tools/make_assets.py` writes the 400x400 logo to `docs/curseforge-logo.png`. Run `.venv/bin/python tools/make_module_logos.py` to add a round badge to the core logo and write the result to the same path in each module repository. Use the first sentence of `docs/curseforge-description.md` as a module's summary and "A core addon for World of Warcraft: Forever that runs modules to extend or connect addons" as the core's summary.
 
 ### Writing a module
 
