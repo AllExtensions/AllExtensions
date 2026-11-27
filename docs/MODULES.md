@@ -64,7 +64,7 @@ Example.lua
 | --- | --- | --- |
 | `LoadOnDemand: 1` | yes | AllExtensions asks the game to load the folder when the module or integration can run. A folder without this line is refused. |
 | `Dependencies` | yes | `AllExtensions`, then the module's own addon if it has one. |
-| `X-AllExtensions-API` | yes | The API the module was written for: `1`. A module for a newer API than the installed AllExtensions is listed as "Needs update" and not loaded. |
+| `X-AllExtensions-API` | yes | The API the folder was written for is `1` or `2`. API 2 adds `command` on an action, `image` on a feature, setting, or action, and a `needs` entry that names a feature of another integration. Set this TOC field to `2` if the folder uses any of these. A module for a newer API than the installed AllExtensions is listed as "Needs update" and not loaded. |
 | `X-AllExtensions-Module` | yes | The module's id: lowercase letters, digits and hyphens, starting with a letter. Saved settings and `/ae <id>` use it. `settings`, `options`, `config`, `minimap` and `reset` are taken. |
 | `X-AllExtensions-Name` | no | The module's name throughout AllExtensions. The `/ae` command also accepts this name. If omitted, AllExtensions uses `Title` from the module's TOC. |
 | `X-AllExtensions-Addon` | no | The folder name of the module's own addon. The module is loaded once that addon is loaded. |
@@ -109,7 +109,7 @@ same object. Everything is declared while the files load. Nothing can be declare
 | `M.id`, `M.addon` | The module's id, and the folder name of the addon it is for (`false`: none). |
 | `M:Feature(spec)` | Declares a feature. |
 | `M:Setting(spec)` | Declares a setting of the module itself. Read it as `M.settings.<id>`. |
-| `M:Action(spec)` | Declares a button: `{ label, desc, tip, button = "Reset", run = function() end }`. |
+| `M:Action(spec)` | Declares an action, a row with a button. |
 | `M:Note(text)` | A paragraph in the window. |
 | `M:Command(spec)` | Declares a command, typed as `/ae <id> <name>`. Modules only. |
 | `M:Quick(spec)` | What a right-click on the minimap button does while the module runs: `{ hint, run }`. Modules only. |
@@ -146,9 +146,10 @@ M:Feature({
 | --- | --- |
 | `id` | Start with a lowercase letter. Use lowercase letters, digits, and hyphens. Keep the ID when the feature still means the same thing. |
 | `label`, `desc`, `tip` | The switch's label, the line under it, the tooltip. `docs/WRITING.md` has the rules for these texts. |
+| `image` | API 2. See [Images in tooltips](#images-in-tooltips). |
 | `default` | `false`: the feature starts off. Without it a new feature starts on. |
 | `perCharacter` | `true`: its on/off state is saved per character, not for the account. |
-| `needs` | A feature id, or a list. The feature runs only while all the listed features run. Its row appears under the first dependency if that feature belongs to the same module or integration. They must be declared before it. An integration's feature may also need a feature of its module. |
+| `needs` | A feature id or a list of ids. The feature runs only while all the listed features run. Its row is indented under its first need if both features belong to the same module or integration. A plain id names a feature declared earlier in the same module or integration. An integration can also use a plain id for a feature declared earlier in its module. In API 2, a module or integration can use `"<integration id>/<feature id>"` to name a feature of another integration of the same module, as in `"almanac/chains"`. That feature can be declared later. |
 | `conflicts` | List conflicting addon folder names. A loaded addon blocks the feature. During startup, a loadable addon that starts with the game can also block it. |
 | `settings`, `actions`, `notes` | What stands under the switch. See below. |
 | `base` | `true`: A base feature has no switch. It runs with its module or integration when its dependencies and conflicts allow it. For code that other features need, or for a module that does one thing. |
@@ -164,6 +165,21 @@ The core keeps the on/off state, shows the switch and decides when the code runs
 
 A feature goes off when the player turns it off, when a feature it needs goes off, and when
 its module or integration is turned off. All of that happens without a reload.
+
+A need is in another section if the needed feature belongs to a different module or
+integration.
+
+- While the needed feature does not run, the switch is grayed out. If the window knows the
+  needed feature's label, the line under the row's label names the feature and its section,
+  as in `Needs "Open quest chains" in Almanac.`
+- If the integration is installed but has not loaded, the line says
+  `Needs the Almanac integration.` If its folder is not installed, the line says
+  `Needs an integration that isn't installed.`
+- The tooltip always lists each need in another section on its own line at the end, with
+  `Needs` on the left and, for example, `"Open quest chains" in Almanac` on the right. The
+  command line, if present, comes directly below the last need.
+- Declare the need in `needs`. Leave it out of the label, the line under it, and the tooltip
+  text.
 
 So a feature never asks whether it is enabled. It has no way to: the state is not its to
 read. What it does goes through the handle, and the core stops calling it.
@@ -207,6 +223,7 @@ settings = {
 | Field | Meaning |
 | --- | --- |
 | `id`, `label`, `desc`, `tip` | As for a feature. |
+| `image` | API 2. See [Images in tooltips](#images-in-tooltips). |
 | `kind` | `"choice"` (a dropdown) or `"number"` (a value with minus and plus). |
 | `options` | For a choice, give at least two options. Each can be a string, a number, or a table with a string or number `key` and a string `label`. |
 | `min`, `max`, `step` | For a number, give `min` and `max`, with `min` below `max`. `step` defaults to `1` and must be positive. |
@@ -216,13 +233,32 @@ settings = {
 
 - A setting is declared on a feature (`settings = { ... }`, read as `f.settings.<id>`) or on
   the module or integration itself (`M:Setting`, read as `M.settings.<id>`).
-- A feature's settings stand indented under its switch. They are greyed out, not hidden,
+- A feature's settings stand indented under its switch. They are grayed out, not hidden,
   while the feature is off. What is indented under a switch goes off with that switch.
 - Reading or writing a setting that was not declared is an error. So is a value the setting
   does not allow.
 - A setting is never on or off. `kind = "toggle"`, a boolean default, and a choice between
   "On" and "Off" or "Shown" and "Hidden" are refused with an error. If the player should be
   able to turn something off, it is a feature.
+
+## Actions
+
+```lua
+M:Action({ label = "Level note", button = "Show", command = "note", run = function() Show(UnitLevel("player")) end })
+```
+
+| Field | Meaning |
+| --- | --- |
+| `label`, `desc`, `tip` | As for a feature. |
+| `button` | The button's text. Defaults to `Open`. |
+| `run` | Required. The function the button calls. |
+| `command` | API 2. Name a module command that does the same as the button. Use its name or a name from `alias`. The row's tooltip shows `Command` on the left and `/ae <module id> <name>` on the right on a line of its own. You can declare the command after the action. If the name matches no command, the core reports an error when the folder has loaded and the row shows no command. |
+| `image` | API 2. See [Images in tooltips](#images-in-tooltips). |
+
+- Declare an action in a feature's `actions = { ... }` or call `M:Action(spec)` on the module or
+  integration.
+- A feature's actions are indented under its switch. They stay visible and are grayed out
+  while the feature is off.
 
 ## Commands
 
@@ -242,10 +278,40 @@ A command has a `name`, optional other names in `alias`, and one of:
 `summary` puts the command on the module's card. A command with `needs` runs only while that
 feature runs. A module's commands work while the module runs.
 
+The tooltip for a feature's switch shows the first command declared for that switch on a line
+of its own, with no field to add. For an action's button, the row's tooltip shows the command
+named in the action's `command` field on a line of its own (see [Actions](#actions)). Leave
+the command out of the label, the line under it, and the tooltip text.
+
+## Images in tooltips
+
+```lua
+image = { file = "Art\\level-note.tga", width = 256, height = 128 }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `file` | A BLP, TGA, JPEG, or PNG file. The core uses a path that starts with `Interface\` as written. Other paths are relative to the folder that runs. Include `.png` for a PNG file. The extension is optional for the other formats. |
+| `width` | The width shown in the tooltip. A whole number from 16 to 512. |
+| `height` | The height shown in the tooltip. A whole number from 16 to 512. |
+
+- A feature, setting, or action can have an image. The row's tooltip shows it below the
+  tooltip text and above the command line. A row with an image still gets a tooltip if it has
+  no tooltip text.
+- The file's width and height must each be a power of two, such as 64, 128, 256, or 512. The
+  game stretches the image to `width` and `height`.
+- In the core repository, run `.venv/bin/python tools/tip_image.py <picture> <out.tga> [--width N]`
+  on a PNG or JPEG. The output extension selects TGA or PNG. The tool writes a file with
+  power-of-two sides and prints the `image = { ... }` line to paste. `--width N` scales the
+  image to that width in the tooltip.
+- Use an image when it shows what the feature puts on the screen and words alone do not. The
+  tooltip text must be complete without the image.
+
 ## Integrations
 
 An integration is declared like a module, with `AllExtensions:Integration(ADDON)`. It has
 features, settings, actions and notes. It has no commands and no `shared` table of its own.
+An integration's action can use `command` to name a command of its module.
 
 The core loads it when its module runs and the addon it connects is loaded. In the window it
 has its own section, with its own switch on the heading. Its saved state is kept under the

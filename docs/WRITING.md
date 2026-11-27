@@ -92,6 +92,12 @@ The rules for labels and the lines under them follow Apple's Human Interface Gui
   the one exception.
 - The line under a label says what happens while the switch is on. It says nothing about off.
 - No filler: "allows you to", "lets you", "simply", "this option", "when enabled".
+- Do not name the command for a row's own switch or button in the label, the line under it,
+  or the tooltip text. The window adds the command to the tooltip.
+- Do not say what a feature needs in the row's label, the line under it, or the tooltip text.
+  Declare the need in `needs` so the window shows it.
+- Add an image to a tooltip when it shows what the feature puts on the screen and words alone
+  do not. The tooltip text must be complete without the image.
 - A text that points to another row quotes its label and names its section, in the form the
   core uses: `Needs "Open quest chains" in Almanac.`
 
