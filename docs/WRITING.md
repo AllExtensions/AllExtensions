@@ -76,6 +76,7 @@ also holds for what module authors read (`docs/MODULES.md`).
 | Error | What failed, or what blocks the action. Ends with a period. | `Can't abandon quests in combat.` |
 | Panel row | The quest and its state first, then the next action and the place. A row is about 40 characters wide: shorter is better here than anywhere else. | `Pick up: ` and the place |
 | Confirmation | Asks about the action and what it affects. A hint says "asks first" only where the action really asks. | `Abandon %s the guide no longer needs?` |
+| Changelog section | Name the version only in `## <version>`. Write for the CurseForge file page and app. Omit anything that works only in the repository, including file paths and links to repository files. Put all text in bullets, most important first. For a module, use one list of up to five bullets. Merge items first. Use `###` area headings only if merging would lose a fact a player needs. For the core, always group by area. Limit each group to five bullets. Write `- **Name.** One short sentence.` Name the thing that changed. Use at most two short sentences and start with `New`, `Fixed`, or `Removed` when the kind of change matters. | `- **Turn-in route.** New route for quests ready to turn in.` |
 
 ## Rows on a page
 
