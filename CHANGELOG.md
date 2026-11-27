@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.0
+
+### Modules
+
+- **Bundled modules.** Removed RestedXP, Almanac, and Quality of Life from the AllExtensions download. Reinstall the modules you use from their own CurseForge pages, and your settings and switches carry over.
+- **Module cards.** Find integrations under **INTEGRATIONS** and shared jobs under **USES**. If two addon folders offer the same module, use **Source** to choose which one runs.
+- **Integrations.** Each integration has its own addon folder and a switch in its section on the module's page.
+- **Routes.** The core now handles routes for modules. It tries Shortest Path Forever first, then TomTom, then the game's map pin.
+
+### Window
+
+- **Sidebar.** The sidebar replaces the tabs and shows each installed module's icon, name, and status light. **Browse modules** and **Settings** sit at the bottom.
+- **Browse modules.** New window for searching your installed modules and the four in the catalog. Choose **Not installed** under **Status** to find a module and copy the link to its page.
+- **Rows.** The window remembers which integration sections and rows you collapse. A feature's row is greyed out while a feature it needs is off.
+- **Window size.** **Size** lists only sizes that fit both windows on your screen. Click **Reset** beside **Position and size** to center both windows.
+
+### For module authors
+
+- **Module API.** Add a command to an action row, show an image in a row's tooltip, or name an integration's feature in `needs`. Find **Module author guide** at the end of the AllExtensions project description on CurseForge.
+- **Module TOC.** Each module's TOC needs `## IconTexture:`.
+
 ## 1.0.0
 
 First release for World of Warcraft: Forever. Open the window with `/ae`.
