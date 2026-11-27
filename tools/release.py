@@ -481,6 +481,10 @@ def main():
     if "<!--" in notes:
         sys.exit("The '## %s' section in CHANGELOG.md still has an HTML comment. Delete it; CurseForge would show it."
                  % version)
+    in_repo = re.search(r"[\w/\\.-]+\.(?:md|lua|toc|py)\b|\]\((?!https?://)[^)]*\)", notes)
+    if in_repo:
+        sys.exit("The '## %s' section in CHANGELOG.md names '%s'. CurseForge shows the section: a file or a link "
+                 "of the repository does not work there." % (version, in_repo.group(0)))
 
     # --- CurseForge: project, token, game version -------------------------------------
 
