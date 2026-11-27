@@ -108,7 +108,7 @@ end
 function Decl:Path(file)
     local unit = unitOf[self]
     local source = unit.loading or unit.loadedSource or unit.source
-    return "Interface\\AddOns\\" .. source.addon .. "\\" .. tostring(file or "")
+    return F.Path(source.addon, file)
 end
 
 local DeclMeta = {

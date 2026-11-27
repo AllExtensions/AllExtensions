@@ -224,13 +224,21 @@ local function NewRow(parent, spec, width, changed, fold)
     end
 
     local function tipTitle()
-        if Value(spec.tip) then return spec.label end
+        if Value(spec.tip) or spec.command or spec.image or (spec.needs and #spec.needs() > 0) then return spec.label end
     end
     local function tipText() return Value(spec.tip) end
-    W.Tip(row, tipTitle, tipText, PlaceRowTip)
-    if row.switch then
-        W.Tip(row.switch, tipTitle, tipText, function(tooltip) PlaceRowTip(tooltip, row) end)
+    local function atRow(tooltip) PlaceRowTip(tooltip, row) end
+    local extra = { command = spec.command, image = spec.image, needs = spec.needs }
+    --@do-not-package@
+    local ownImage = spec.image
+    function row:SetDemoImage(image)
+        spec.image = image or ownImage
+        extra.image = spec.image
     end
+    --@end-do-not-package@
+    W.Tip(row, tipTitle, tipText, PlaceRowTip, extra)
+    if row.switch then W.Tip(row.switch, tipTitle, tipText, atRow, extra) end
+    if row.button then W.Tip(row.button, tipTitle, tipText, atRow, extra) end
     return row
 end
 Pages.Row = NewRow
@@ -660,14 +668,43 @@ end
 -- Rows from declarations
 ---------------------------------------------------------------------------------------------
 
+-- What a feature needs in another section, as { text, met } in the order declared: the
+-- phrase after "Needs", without the period.
+local function OtherNeeds(feat)
+    local list = {}
+    -- an integration's label also names its author; a sentence names the addon alone
+    local function section(unit)
+        return unit.module and unit.addonTitle or unit.label
+    end
+    local function named(need)
+        return ("\"%s\" in %s"):format(need.label, section(need.unit))
+    end
+    for _, need in ipairs(feat.needs) do
+        if need.unit ~= feat.unit and need.label then
+            list[#list + 1] = { text = named(need), met = need.running }
+        end
+    end
+    local module = feat.unit.module or feat.unit
+    for _, entry in ipairs(feat.needsLater) do
+        local need = F.Later(feat, entry)
+        local integration = module.integrationById[entry.integration]
+        if need and need.label then
+            list[#list + 1] = { text = named(need), met = need.running }
+        elseif integration then
+            list[#list + 1] = { text = "the " .. section(integration) .. " integration", met = need ~= nil and need.running }
+        else
+            list[#list + 1] = { text = "an integration that isn't installed", met = false }
+        end
+    end
+    return list
+end
+
 -- The line under a feature's label: what it does, or why it cannot run.
 local function FeatureLine(feat)
     if feat.error then return "The feature failed to start." end
     if feat.blocked then return "Blocked by " .. feat.blocked .. "." end
-    for _, need in ipairs(feat.needs) do
-        if not need.running and need.unit ~= feat.unit and need.label then
-            return ("Needs \"%s\" in %s."):format(need.label, need.unit.label)
-        end
+    for _, need in ipairs(OtherNeeds(feat)) do
+        if not need.met then return "Needs " .. need.text .. "." end
     end
     return feat.desc
 end
@@ -682,7 +719,7 @@ local function UnitRows(unit)
     local function settingRow(setting, level, usable)
         local row = {
             kind = setting.kind, setting = setting, label = setting.label, desc = setting.desc, tip = setting.tip,
-            indent = level, enabled = usable, width = setting.width,
+            image = setting.image, indent = level, enabled = usable, width = setting.width,
             get = function() return F.Get(setting) end,
             set = function(value) F.Change(setting, value) end,
         }
@@ -696,7 +733,7 @@ local function UnitRows(unit)
     local function actionRow(action, level, usable)
         rows[#rows + 1] = {
             kind = "action", label = action.label, desc = action.desc, tip = action.tip, button = action.button,
-            indent = level, enabled = usable,
+            command = action.command and action.command.text, image = action.image, indent = level, enabled = usable,
             run = function() AE.Try(unit.path .. " " .. action.label, action.run) end,
         }
     end
@@ -718,7 +755,13 @@ local function UnitRows(unit)
         if not feat.base then
             rows[#rows + 1] = {
                 kind = "toggle", feature = feat, label = feat.label, indent = level,
+                command = feat.command and feat.command.text, image = feat.image,
                 desc = function() return FeatureLine(feat) end,
+                needs = function()
+                    local texts = {}
+                    for i, need in ipairs(OtherNeeds(feat)) do texts[i] = need.text end
+                    return texts
+                end,
                 -- the tooltip of a feature that cannot run says why, in place of what it does
                 tip = function()
                     if feat.error then return feat.error end
@@ -934,6 +977,30 @@ end
 -- Settings page
 ---------------------------------------------------------------------------------------------
 
+--@do-not-package@
+-- "/ae tooltip demo" puts a demo image into the tooltip of each row of the Settings page (until
+-- the next reload). The files are in Assets\do-not-package, a folder the zip leaves out.
+local function DemoImage(file, width, height)
+    return { path = Tex("do-not-package\\" .. file), width = width, height = height }
+end
+local TIP_DEMO = {
+    DemoImage("tip-256", 256, 128),
+    DemoImage("tip-128", 128, 64),
+    DemoImage("tip-512", 512, 256),
+    DemoImage("tip-256.png", 256, 128),
+}
+local tipDemo = false
+
+AE:AddCommand({
+    name = "tooltip demo",
+    get = function() return tipDemo end,
+    set = function(on)
+        tipDemo = on and true or false
+        AE:Open("settings")
+    end,
+})
+--@end-do-not-package@
+
 function Pages.Settings(parent)
     local page = CreateFrame("Frame", nil, parent)
     page:SetAllPoints(parent)
@@ -963,6 +1030,7 @@ function Pages.Settings(parent)
         --@do-not-package@
         { "/ae browse demo", "Toggle the demo and open Browse modules" },
         { "/ae sidebar demo", "Show or hide demo entries in the sidebar" },
+        { "/ae tooltip demo", "Show or hide demo images in tooltips" },
         --@end-do-not-package@
     })
     card:Paragraph("Case and punctuation don't matter. /ae rxp focus and /ae rxpfocus do the same thing.", C.textDim, 10)
@@ -982,6 +1050,7 @@ function Pages.Settings(parent)
                 {
                     kind = "action", label = "Position and size", button = "Reset",
                     desc = "Centers both windows at 100 %, or at the screen limit if it's lower.",
+                    command = "/ae reset",
                     run = function() AE.UI.ResetWindow() end,
                 },
             },
@@ -991,6 +1060,7 @@ function Pages.Settings(parent)
             rows = {
                 {
                     kind = "toggle", label = "Show minimap button",
+                    command = "/ae minimap",
                     tip ="Click the button to open or close the window. Drag it to move it around the minimap. You can also open the window with /ae or from the minimap's addon list if your client has one.",
                     get = function() return not AE.db.minimap.hide end,
                     set = function(on) AE.Minimap.SetShown(on) end,
@@ -1026,6 +1096,9 @@ function Pages.Settings(parent)
         for _, entry in ipairs(lights) do
             entry.light:Set(StateOf(entry.module))
         end
+        --@do-not-package@
+        for i, row in ipairs(rows) do row:SetDemoImage(tipDemo and TIP_DEMO[(i - 1) % #TIP_DEMO + 1]) end
+        --@end-do-not-package@
         for _, row in ipairs(rows) do row:Refresh() end
         layout()
         card:Restack()

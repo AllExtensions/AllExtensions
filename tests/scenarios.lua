@@ -46,6 +46,16 @@ end
 
 local function window() return core().UI.Peek() end
 
+-- The tooltip's lines and whether the hover took the tooltip from its stand-in owner (a row's
+-- switch anchors it at the row).
+local function hover(widget)
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    widget:GetScript("OnEnter")(widget)
+    local shown, text = GameTooltip:GetOwner() ~= UIParent, GameTooltip:Lines()
+    widget:GetScript("OnLeave")(widget)
+    return text, shown
+end
+
 local function openPage(key)
     window().entries[key]:Click()
     local w = window()
@@ -109,7 +119,7 @@ function Scenarios.fresh_install()
     check(S.loaded.AllExtensions_QoL, "Quality of Life was loaded on demand")
     check(type(AllExtensions.Module) == "function" and AllExtensions.modules == nil,
         "the global is the public side, not the core's own table")
-    eq(AllExtensions.api, 1, "it names its API version")
+    eq(AllExtensions.api, 2, "it names its API version")
     eq(AllExtensionsDB.modules.qol.source, "AllExtensions_QoL", "the folder a module runs from is remembered")
     check(AllExtensionsMinimapButton ~= nil and AllExtensionsMinimapButton:IsShown(), "minimap button is there")
     check(LibStub("LibDataBroker-1.1"):GetDataObjectByName("AllExtensions") ~= nil, "broker launcher is registered")
@@ -128,6 +138,10 @@ function Scenarios.fresh_install()
 
     -- settings
     local page = openPage("settings")
+    has(hover(rowByLabel(page, "Show minimap button")), "\nCommand | /ae minimap", "the minimap row shows its command")
+    local reset = rowByLabel(page, "Position and size")
+    has(hover(reset), "Command | /ae reset", "the window row shows its command")
+    has(hover(reset.button), "Command | /ae reset", "and so does its button")
     local size = rowByLabel(page, "Size")
     size.drop:Click()
     size.spec.set(110)
@@ -1427,6 +1441,7 @@ end
 -- field, a name used twice are errors in the author's file, not surprises for the player.
 function Scenarios.declarations_are_checked()
     S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
     S.Install("AllExtensions_TestSecond")
     local problems, M = {}, nil
     local function bad(what, fn)
@@ -1454,6 +1469,9 @@ function Scenarios.declarations_are_checked()
         bad("an unknown field", function() m:Feature({ id = "two", label = "Two", enabled = true }) end)
         bad("an id used twice", function() m:Feature({ id = "one", label = "Again" }) end)
         bad("needing what comes later", function() m:Feature({ id = "three", label = "Three", needs = "later" }) end)
+        bad("a need of three parts", function() m:Feature({ id = "six", label = "Six", needs = "other/a/b" }) end)
+        bad("a need in another integration with a bad id", function() m:Feature({ id = "six", label = "Six", needs = "Other/a" }) end)
+        bad("a need in another integration without a feature id", function() m:Feature({ id = "six", label = "Six", needs = "other/" }) end)
         bad("a bad id", function() m:Feature({ id = "Bad Id", label = "X" }) end)
         bad("no label", function() m:Feature({ id = "four" }) end)
         bad("a base feature that starts off", function() m:Feature({ id = "five", base = true, default = false }) end)
@@ -1462,21 +1480,71 @@ function Scenarios.declarations_are_checked()
         bad("a command for a feature without a switch", function() m:Command({ name = "x", feature = "base" }) end)
         bad("a method that does not exist", function() return m.Frobnicate end)
         bad("a field set on the object", function() m.foo = 1 end)
+        local function action(extra)
+            local spec = { label = "A", run = function() end }
+            for key, value in pairs(extra) do spec[key] = value end
+            return function() m:Action(spec) end
+        end
+        local function image(extra)
+            local spec = { file = "Art\\a.tga", width = 64, height = 32 }
+            for key, value in pairs(extra) do spec[key] = value end
+            return function() m:Feature({ id = "img", label = "Img", image = spec }) end
+        end
+        bad("an action's command that is no text", action({ command = 5 }))
+        bad("an image that is no table", function() m:Feature({ id = "img", label = "Img", image = "a.tga" }) end)
+        bad("an image with an unknown field", image({ alpha = 1 }))
+        bad("an image without a file", image({ file = false }))
+        bad("an image file with a bar", image({ file = "Art|a.tga" }))
+        bad("an image file with a colon", image({ file = "C:\\a.tga" }))
+        bad("an image without a width", image({ width = false }))
+        bad("an image width that is text", image({ width = "64" }))
+        bad("an image width of 15", image({ width = 15 }))
+        bad("an image width of 513", image({ width = 513 }))
+        bad("an image height of 15", image({ height = 15 }))
+        bad("an image height that is not whole", image({ height = 20.5 }))
         m:Setting({ id = "size", kind = "choice", label = "Size", options = { "Small", "Large" }, default = "Small" })
         m:Setting({ id = "count", kind = "number", label = "Count", min = 1, max = 5, default = 3 })
     end
+    TestKitOther = function(i)
+        bad("an integration naming itself", function() i:Feature({ id = "self", label = "Self", needs = "other/a" }) end)
+    end
     TestSecond = function(m)
+        bad("a need in another integration, from API 1", function() m:Feature({ id = "x", label = "X", needs = "other/a" }) end)
         bad("a job the TOC does not name", function() m:Job("route") end)
         bad("an integration's call in a module", function() AllExtensions:Integration("AllExtensions_TestSecond") end)
         bad("another addon's name", function() AllExtensions:Module("AllExtensions_TestKit") end)
+        local picture = { file = "a.tga", width = 64, height = 32 }
+        bad("a command on an action, from API 1", function() m:Action({ label = "A", command = "x", run = function() end }) end)
+        bad("an image on a feature, from API 1", function() m:Feature({ id = "img", label = "Img", image = picture }) end)
+        bad("an image on a setting, from API 1", function()
+            m:Setting({ id = "x", label = "X", kind = "number", min = 1, max = 2, default = 1, image = picture })
+        end)
+        bad("an image on an action, from API 1", function() m:Action({ label = "A", image = picture, run = function() end }) end)
     end
-    local AE = start()
+    local AE = start({ Other = "2.0" })
     local n = 0
     for what, problem in pairs(problems) do
         n = n + 1
         check(problem ~= "accepted", what .. " is refused")
     end
-    eq(n, 22, "every bad declaration was tried")
+    eq(n, 43, "every bad declaration was tried")
+    for _, what in ipairs({ "a need of three parts", "a need in another integration with a bad id",
+        "a need in another integration without a feature id" }) do
+        has(problems[what], "which is no feature id and no '<integration id>/<feature id>'", what .. ": the error names both forms")
+    end
+    has(problems["a need of three parts"], "feature 'six' needs 'other/a/b'", "the error names the feature and the text")
+    has(problems["an integration naming itself"], "an integration names its own features by the plain feature id", "an integration naming itself")
+    has(problems["a need in another integration, from API 1"], "feature 'x': a need in another integration needs X-AllExtensions-API: 2",
+        "a need in another integration from API 1")
+    for _, what in ipairs({ "a command on an action, from API 1", "an image on a feature, from API 1",
+        "an image on a setting, from API 1", "an image on an action, from API 1" }) do
+        has(problems[what], "needs X-AllExtensions-API: 2", what .. ": the error names the API")
+    end
+    has(problems["an action's command that is no text"], "'command' must be text", "a command that is no text")
+    has(problems["an image that is no table"], "'image' must be a table", "an image that is no table")
+    has(problems["an image with an unknown field"], "image has no field 'alpha'", "an image's unknown field is named")
+    has(problems["an image file with a bar"], "'file' must be text without | and :", "a file with a bar")
+    has(problems["an image width of 513"], "'width' must be a whole number from 16 to 512", "a width out of range")
     has(problems["a toggle"], "never on or off", "a switch as a setting: the error says what to do")
     has(problems["an on/off choice"], "declare a feature", "the same for a choice of On and Off")
     has(problems["a shown/hidden choice"], "declare a feature", "and of Shown and Hidden")
@@ -1901,7 +1969,10 @@ function Scenarios.commands()
             name = "light", on = { "bright" }, off = { "dark" },
             get = function() return light end, set = function(on) light = on end,
         })
+        M:Feature({ id = "plain", label = "Plain", tip = "Only a tip.", default = false })
+        M:Feature({ id = "bare", label = "Bare", default = false })
         M:Command({ name = "lamp", feature = "lamp", on = { "lit" }, off = { "out" } })
+        M:Command({ name = "lantern", feature = "lamp" })
         M:Command({ name = "glow", needs = "lamp", run = note("glow") })
         M:Command({ name = "both", run = note("kit both") })
         M:Command({ name = "reset", run = note("kit reset") })
@@ -1959,6 +2030,24 @@ function Scenarios.commands()
     AE:Command("lamp lit")
     eq(lamp.running, true, "its own word for on, without the module")
 
+    -- the command on the feature's row
+    eq(lamp.command.text, "/ae kit lamp", "the feature keeps the typed form of its first command")
+    local page = openPage("kit")
+    local lampRow = rowByLabel(page, "Lamp")
+    eq(lampRow.spec.command, "/ae kit lamp", "its row names the first, not the second")
+    for what, widget in pairs({ row = lampRow, switch = lampRow.switch }) do
+        local text, owned = hover(widget)
+        check(owned, "the " .. what .. " shows a tooltip without a tip")
+        eq(text, "Lamp\nCommand | /ae kit lamp", "its " .. what .. " shows the title and the command only")
+    end
+    local plainRow, bareRow = rowByLabel(page, "Plain"), rowByLabel(page, "Bare")
+    local text, owned = hover(plainRow)
+    eq(text, "Plain\nOnly a tip.", "a feature without a command shows no command line")
+    check(owned, "in a tooltip")
+    text, owned = hover(bareRow.switch)
+    check(not owned, "a feature with no tip and no command has no tooltip")
+    eq(text, "", "and nothing is shown")
+
     -- the same name in two modules, and in a module and the window
     ran = {}
     eq(AE:Command("both"), false, "a command two modules have needs its module")
@@ -2001,6 +2090,195 @@ function Scenarios.commands()
     eq(AE:Command("kit boom"), true, "a failing command was still the one meant")
     eq(#S.errors, 1, "its error goes to the error handler")
     has(S.errors[1], "/ae boom", "named after the command")
+end
+
+-- An action names a command of its module; the command may be declared after it.
+function Scenarios.action_commands()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    local function run() end
+    TestKit = function(M)
+        M:Action({ label = "Plain action", button = "Go", command = "ping", run = run })
+        M:Action({ label = "Alias action", button = "Go", command = "Say Hello", run = run })
+        M:Action({ label = "Lost action", button = "Go", command = "nobody", run = run })
+        M:Feature({
+            id = "host", label = "Host",
+            actions = { { label = "Inner action", button = "Go", command = "later", run = run } },
+        })
+        M:Command({ name = "ping", alias = { "say hello" }, run = run })
+        M:Command({ name = "later", needs = "host", run = run })
+    end
+    TestKitOther = function(I)
+        I:Action({ label = "Other action", button = "Go", command = "ping", run = run })
+    end
+    local AE = start({ Other = "2.0" })
+    AE:Open("kit")
+    local page = window().pages.kit
+    for _, label in ipairs({ "Plain action", "Alias action" }) do
+        local row = rowByLabel(page, label)
+        eq(hover(row), label .. "\nCommand | /ae kit ping", label .. ": its row shows the command")
+        eq(hover(row.button), label .. "\nCommand | /ae kit ping", label .. ": and its button")
+    end
+    eq(hover(rowByLabel(page, "Inner action")), "Inner action\nCommand | /ae kit later", "an action of a feature")
+    eq(hover(rowByLabel(page, "Other action")), "Other action\nCommand | /ae kit ping", "an action of an integration")
+    local lost = rowByLabel(page, "Lost action")
+    eq(lost.spec.command, nil, "an action that names no command of the module has none")
+    local text, shown = hover(lost.button)
+    check(not shown, "and no tooltip: " .. text)
+    eq(#S.errors, 1, "one error was reported")
+    has(S.errors[1], "action 'Lost action' names the command 'nobody'", "it names the action and the command")
+end
+
+-- A row's tooltip: the text, the image, the command, with one empty line between them.
+function Scenarios.tooltip_images()
+    S.Install("AllExtensions_TestKit")
+    local function pic(file) return { file = file, width = 256, height = 128 } end
+    local own = "|TInterface\\AddOns\\AllExtensions_TestKit\\Art\\shot.tga:128:256|t"
+    TestKit = function(M)
+        M:Feature({ id = "shot", label = "Shot", tip = "A tip.", image = pic("Art\\shot.tga"), default = false })
+        M:Command({ name = "shot", feature = "shot" })
+        M:Feature({ id = "only", label = "Only", image = pic("Art\\shot.tga") })
+        M:Feature({ id = "whole", label = "Whole", image = pic("Interface\\Icons\\Whole.blp") })
+        M:Feature({ id = "slash", label = "Slash", image = pic("INTERFACE/Icons/Slash.blp") })
+        M:Setting({ id = "pic", kind = "number", label = "Picture", min = 1, max = 5, default = 1, image = pic("Art\\shot.tga") })
+        M:Action({ label = "Snap", button = "Go", image = pic("Art\\shot.tga"), run = function() end })
+    end
+    local AE = start()
+    AE:Open("kit")
+    local page = window().pages.kit
+    eq(hover(rowByLabel(page, "Shot")), "Shot\nA tip.\n \n" .. own .. "\n \nCommand | /ae kit shot", "text, image, command")
+    eq(hover(rowByLabel(page, "Shot").switch), "Shot\nA tip.\n \n" .. own .. "\n \nCommand | /ae kit shot", "the same on the switch")
+    eq(hover(rowByLabel(page, "Only")), "Only\n" .. own, "an image alone: no empty line")
+    eq(hover(rowByLabel(page, "Whole")), "Whole\n|TInterface\\Icons\\Whole.blp:128:256|t", "a path in Interface\\ is used as it is")
+    eq(hover(rowByLabel(page, "Slash")), "Slash\n|TINTERFACE/Icons/Slash.blp:128:256|t", "also with a slash, in any case")
+    eq(hover(rowByLabel(page, "Picture")), "Picture\n" .. own, "a setting's image")
+    eq(hover(rowByLabel(page, "Snap")), "Snap\n" .. own, "an action's image")
+    eq(hover(rowByLabel(page, "Snap").button), "Snap\n" .. own, "also on its button")
+    noErrors("tooltip images")
+end
+
+--@do-not-package@
+-- /ae tooltip demo: a demo image in the tooltip of each row of the Settings page.
+function Scenarios.tooltip_demo()
+    start()
+    local function image(file, width, height)
+        return ("|TInterface\\AddOns\\AllExtensions\\Assets\\do-not-package\\%s:%d:%d|t"):format(file, height, width)
+    end
+    SlashCmdList.ALLEXTENSIONS("tooltip demo")
+    local w = window()
+    check(w.frame:IsShown() and w.active == "settings", "/ae tooltip demo opens Settings")
+    local page = w.pages.settings
+    local size, minimap = rowByLabel(page, "Size"), rowByLabel(page, "Show minimap button")
+    local bare = rowByLabel(page, "Hide modules for unloaded addons")
+    eq(hover(size), "Size\n" .. size.spec.tip .. "\n \n" .. image("tip-256", 256, 128), "text and image")
+    eq(hover(rowByLabel(page, "Position and size")),
+        "Position and size\n" .. image("tip-128", 128, 64) .. "\n \nCommand | /ae reset", "image and command")
+    eq(hover(minimap), "Show minimap button\n" .. minimap.spec.tip .. "\n \n" .. image("tip-512", 512, 256)
+        .. "\n \nCommand | /ae minimap", "text, image and command")
+    eq(hover(bare), "Hide modules for unloaded addons\n" .. image("tip-256.png", 256, 128), "an image alone, from a PNG file")
+    eq(hover(bare.switch), "Hide modules for unloaded addons\n" .. image("tip-256.png", 256, 128), "the same on its switch")
+    has(textsIn(page), "/ae tooltip demo", "the Settings card lists the command")
+    SlashCmdList.ALLEXTENSIONS("tooltip demo")
+    eq(hover(size), "Size\n" .. size.spec.tip, "a second call takes the images away")
+    local _, shown = hover(bare)
+    eq(shown, false, "and a row without a tooltip has none again")
+    noErrors("tooltip demo")
+end
+--@end-do-not-package@
+
+-- A need on a feature of another integration ("other/source"): the integration loads after the
+-- module, the order of on and off, the line and the tooltip, a circle, and a feature that is not declared.
+function Scenarios.needs_across_integrations()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    local log = {}
+    local function note(text) return function() log[#log + 1] = text end end
+    TestKit = function(M)
+        M:Feature({ id = "needy", label = "Needy", tip = "A tip.", needs = "other/source", on = note("needy on"), off = note("needy off") })
+        M:Command({ name = "needy", feature = "needy" })
+        M:Feature({ id = "alone", label = "Alone", needs = "other/source" })
+        M:Feature({ id = "parent", label = "Parent" })
+        M:Feature({ id = "child", label = "Child", tip = "Child tip.", needs = "parent" })
+        M:Feature({ id = "circle-a", label = "Circle A", needs = "other/circle-b" })
+        M:Feature({ id = "ghost", label = "Ghost", needs = "other/nothing" })
+    end
+    TestKitOther = function(I)
+        I:Feature({ id = "source", label = "Source", on = note("source on"), off = note("source off") })
+        I:Feature({ id = "after-module", label = "After module", needs = "parent" })
+        I:Feature({ id = "circle-b", label = "Circle B", needs = "circle-a" })
+    end
+    local AE = start({ Other = "2.0" })
+    local kit = AE.modules.kit
+    local other = kit.integrationById.other
+    eq(other.state, "active", "the integration loaded after the module")
+    eq(table.concat(log, ", "), "source on, needy on", "the needed feature goes on first, although its folder came later")
+    eq(kit.featureById.needy.running, true, "the module's feature runs")
+    eq(kit.featureById["circle-a"].running or other.featureById["circle-b"].running, false, "a circle: neither runs")
+    eq(kit.featureById.ghost.running, false, "a need that is not declared: it does not run")
+    eq(#S.errors, 1, "one error was reported")
+    eq(S.errors[1], "AllExtensions (kit): feature 'ghost' needs 'other/nothing', which other does not declare", "it names the feature and the need")
+
+    AE:Open("kit")
+    local page = window().pages.kit
+    local needed = "Needs | \"Source\" in Other Addon" -- the addon's name, without the author of the heading
+    eq(hover(rowByLabel(page, "Needy")), "Needy\nA tip.\n \n" .. needed .. "\nCommand | /ae kit needy", "text, a space line, the need, the command")
+    eq(hover(rowByLabel(page, "Needy").switch), "Needy\nA tip.\n \n" .. needed .. "\nCommand | /ae kit needy", "the same on the switch")
+    eq(hover(rowByLabel(page, "Alone")), "Alone\n" .. needed, "a need alone: title and the need")
+    eq(hover(rowByLabel(page, "Child")), "Child\nChild tip.", "a need in its own section is shown by the indent, not a line")
+    eq(rowByLabel(page, "Needy").spec.desc(), nil, "a met need says nothing under the label")
+
+    local row = rowByLabel(page, "Needy")
+    rowByLabel(page, "Source").switch:Click()
+    eq(table.concat(log, ", "), "source on, needy on, needy off, source off", "the feature that needs goes off first")
+    row:Refresh()
+    check(not row.switch:IsEnabled(), "its switch is greyed out")
+    eq(row.spec.desc(), "Needs \"Source\" in Other Addon.", "and its line says what it needs")
+    rowByLabel(page, "Source").switch:Click()
+    eq(table.concat(log, ", "), "source on, needy on, needy off, source off, source on, needy on", "on again: the needed feature first")
+    row:Refresh()
+    check(row.switch:IsEnabled(), "its switch is usable again")
+
+    -- an integration's feature that needs one of its module's
+    local after = rowByLabel(page, "After module")
+    eq(hover(after), "After module\nNeeds | \"Parent\" in " .. kit.label, "its tooltip has the need too")
+    rowByLabel(page, "Parent").switch:Click()
+    eq(after.spec.desc(), "Needs \"Parent\" in " .. kit.label .. ".", "the line under it is the same as before")
+    rowByLabel(page, "Parent").switch:Click()
+
+    -- the whole integration off
+    AE.Units.SetEnabled(other, false)
+    eq(kit.featureById.needy.running, false, "the integration off: the feature that needs its feature stops")
+    eq(table.concat(log, ", ", 7), "needy off, source off", "in that order")
+    AE.Units.SetEnabled(other, true)
+    eq(kit.featureById.needy.running, true, "and runs again with it")
+    eq(#S.errors, 1, "the missing feature was reported once, not again")
+end
+
+-- The integration is installed and its addon is not (it never loads), or it does not exist.
+function Scenarios.needs_across_integrations_absent()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    TestKit = function(M)
+        M:Feature({ id = "waits", label = "Waits", needs = "other/source" })
+        M:Feature({ id = "lost", label = "Lost", needs = "gone/source" })
+    end
+    TestKitOther = function(I)
+        I:Feature({ id = "source", label = "Source" })
+    end
+    local AE = start()
+    local kit = AE.modules.kit
+    eq(kit.integrationById.other.state, "missing", "the integration's addon is not installed")
+    eq(kit.featureById.waits.running, false, "a feature that needs it does not run")
+    eq(kit.featureById.lost.running, false, "nor one that needs an integration that does not exist")
+    AE:Open("kit")
+    local page = window().pages.kit
+    eq(rowByLabel(page, "Waits").spec.desc(), "Needs the Other Addon integration.", "the line names the integration")
+    eq(rowByLabel(page, "Lost").spec.desc(), "Needs an integration that isn't installed.", "the line for an integration that is not there")
+    eq(hover(rowByLabel(page, "Lost")), "Lost\nNeeds | an integration that isn't installed", "the tooltip has it too")
+    local row = rowByLabel(page, "Lost")
+    row:Refresh()
+    check(not row.switch:IsEnabled(), "the switch is greyed out")
+    noErrors("needs across integrations, absent")
 end
 
 -- A feature that fails while starting is marked; the others, and the other modules, carry on.
@@ -2822,6 +3100,13 @@ function Scenarios.rxp_module()
     S.quests = { { questID = 1, title = "Step quest" }, { questID = 2, title = "Other quest" } }
     RXP.RXPFrame.activeSteps = { { elements = { { tag = "turnin", questId = 1 } } } }
     local focus = rowByLabel(page, "Track only step quests")
+    local focusTip = hover(focus)
+    has(focusTip, "\nCommand | /ae rxp focus", "its tooltip shows the command")
+    has(focusTip, "\n \nCommand", "after an empty line")
+    eq(focusTip:gsub("\nCommand | [^\n]*", ""):find("/ae", 1, true), nil, "and the rest of it names no command")
+    local choices = rowByLabel(page, "Quest choices")
+    eq(hover(choices), "Quest choices\nCommand | /ae rxp reset", "the reset row shows its command")
+    eq(hover(choices.button), "Quest choices\nCommand | /ae rxp reset", "and so does its button")
     eq(rxpFeatures()["step-quests"], false, "all quests mode to begin with")
     focus.switch:Click()
     check(S.watched[1] and not S.watched[2], "step quests mode: only the step's quest is tracked")
@@ -3253,6 +3538,44 @@ function Scenarios.rxp_almanac()
     noErrors("rxp for Almanac")
 end
 
+-- Opening a chain from a Questie icon needs "Open quest chains" of the Almanac integration.
+function Scenarios.rxp_questie_chains()
+    fakeRXP()
+    RXP.currentGuide.steps = { { elements = {} }, { elements = { { tag = "accept", questId = 60 } } } }
+    RXP.guides, RXP.FetchGuide, RXP.IsGuideActive = {}, function() end, function() return true end
+    local modules = fakeQuestie({ [60] = { name = "Needed quest", questLevel = 5 } })
+    modules.QuestieTracker = { IsTrackedByQuestie = function() return false end, UntrackQuestId = function() end }
+    modules.QuestieFramePool = { GetFrame = function() end }
+    modules.HBDPins = { AddWorldMapIconMap = function() end, AddMinimapIconMap = function() end, activeMinimapPins = {} }
+    modules.MapIconTooltip = { ShowOnTooltip = function() end }
+    Questie = {}
+    S.level = 30
+    local AE = start({ RXPGuides = "v4.11.40", Questie = "12.12.0", Almanac = "1.0.1" })
+    local rxp = AE.modules.rxp
+    eq(rxp.integrationById.questie.state, "active", "the integration runs with Questie")
+    eq(rxp.integrationById.almanac.state, "active", "and the one for Almanac with Almanac")
+    S.Advance(60)
+    local click = rxp.integrationById.questie.featureById["chain-click"]
+    eq(click.running, true, "with both on, opening chains from icons runs")
+
+    AE:Open("rxp")
+    local page = window().pages.rxp
+    local row = rowByLabel(page, "Open quest chains from quest icons")
+    local tip = hover(row)
+    eq(tip, "Open quest chains from quest icons\nIf Almanac has no chain for the quest, it searches by quest name.\n \nNeeds | \"Open quest chains\" in Almanac",
+        "its tooltip has the need on a line of its own")
+    eq(row.spec.desc(), "Opens a quest's chain in Almanac when you middle-click its icon.", "the line under it says what it does")
+
+    rowByLabel(page, "Open quest chains").switch:Click()
+    eq(click.running, false, "chains off: opening them from icons stops")
+    row:Refresh()
+    check(not row.switch:IsEnabled(), "its switch is greyed out")
+    eq(row.spec.desc(), "Needs \"Open quest chains\" in Almanac.", "its line says what it needs")
+    rowByLabel(page, "Open quest chains").switch:Click()
+    eq(click.running, true, "chains on again: it runs again")
+    noErrors("rxp chains from icons")
+end
+
 ---------------------------------------------------------------------------------------------
 -- The examples for authors (AllExtensions_Template): what the contract document points at has to work
 ---------------------------------------------------------------------------------------------
@@ -3273,6 +3596,10 @@ function Scenarios.example_module()
     AE:Open("example")
     local page = window().pages.example
     exercise(page, "example")
+    eq(hover(rowByLabel(page, "Show a note when you gain a level")),
+        "Show a note when you gain a level\n|TInterface\\AddOns\\AllExtensions_Example\\Art\\level-note.tga:128:256|t",
+        "the feature's row shows its image")
+    eq(hover(rowByLabel(page, "Level note")), "Level note\nCommand | /ae example note", "the action's row shows its command")
     rowByLabel(page, "Wording").spec.set("short")
     rowByLabel(page, "Level note").button:Click()
     eq(messages[#messages], "Level 31. Guide: 20-22 Test Zone", "a setting changes the wording; the action shows it")
@@ -3371,7 +3698,10 @@ function Scenarios.turn_in_route()
     AE:Open("qol")
     local page = window().pages.qol
     check(page.sections["shortest-path"] ~= nil, "it has its own section")
-    rowByLabel(page, "Turn-in route").button:Click()
+    local planRow = rowByLabel(page, "Turn-in route")
+    has(hover(planRow), "\n \nCommand | /ae qol turnins", "the row shows the command after its tip")
+    has(hover(planRow.button), "\n \nCommand | /ae qol turnins", "and so does its button")
+    planRow.button:Click()
     eq(#spf.routes, 0, "no route before the estimates are in")
     frames()
     eq(#spf.routes, 1, "one route handed to Shortest Path")
@@ -3766,6 +4096,32 @@ function Scenarios.texts_fit()
         check(not hint:IsTruncated(), "the search box's hint fits a tenth wider than the game's font, "
             .. (catalog and "with" or "without") .. " the Status dropdown")
     end
+    -- no text of a row names the command the window shows for it
+    local commands = 0
+    local function Value(v)
+        if type(v) == "function" then return v() end
+        return v
+    end
+    local function pages()
+        local list = { window().pages.settings }
+        for _, mod in ipairs(AE.order) do list[#list + 1] = window().pages[mod.id] end
+        return list
+    end
+    for _, page in ipairs(pages()) do
+        for _, row in ipairs(page.rows) do
+            local spec = row.spec
+            if spec.command then
+                commands = commands + 1
+                local named
+                for _, key in ipairs({ "label", "desc", "tip" }) do
+                    local text = Value(spec[key])
+                    if type(text) == "string" and text:find(spec.command, 1, true) then named = text end
+                end
+                check(named == nil, ("row %q: its texts do not name its own command %s"):format(spec.label, spec.command))
+            end
+        end
+    end
+    check(commands >= 5, "the guard saw rows with a command (" .. commands .. ")")
     noErrors("texts fit")
 end
 

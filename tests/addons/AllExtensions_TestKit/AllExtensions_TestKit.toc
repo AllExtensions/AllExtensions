@@ -6,7 +6,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions
-## X-AllExtensions-API: 1
+## X-AllExtensions-API: 2
 ## X-AllExtensions-Module: kit
 ## X-AllExtensions-Name: Test Kit
 ## X-AllExtensions-Uses: route, questdata

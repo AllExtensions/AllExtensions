@@ -133,8 +133,10 @@ end
 ---------------------------------------------------------------------------------------------
 
 -- title and text may be functions (read when the tooltip opens). place(tooltip, widget) may
--- anchor it; the default is right of the widget.
-function W.Tip(widget, title, text, place)
+-- anchor it; the default is right of the widget. extra: { image = { path, width, height },
+-- needs = list of texts or a function that returns one, command = typed command }. The image
+-- follows the text; the needs and the command are one block at the end, a line for each.
+function W.Tip(widget, title, text, place, extra)
     widget:HookScript("OnEnter", function(self)
         local head, body = title, text
         if type(head) == "function" then head = head() end
@@ -146,7 +148,31 @@ function W.Tip(widget, title, text, place)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         end
         GameTooltip:SetText(head, C.gold[1], C.gold[2], C.gold[3])
-        if body and body ~= "" then GameTooltip:AddLine(body, 1, 1, 1, true) end
+        local typed, image = extra and extra.command, extra and extra.image
+        local started = false
+        local function gap()
+            if started then GameTooltip:AddLine(" ") end
+            started = true
+        end
+        if body and body ~= "" then
+            gap()
+            GameTooltip:AddLine(body, 1, 1, 1, true)
+        end
+        if image then
+            gap()
+            GameTooltip:AddLine(("|T%s:%d:%d|t"):format(image.path, image.height, image.width))
+        end
+        local needs = extra and extra.needs
+        if type(needs) == "function" then needs = needs() end
+        if typed or (needs and #needs > 0) then
+            gap()
+            for _, need in ipairs(needs or {}) do
+                GameTooltip:AddDoubleLine("Needs", need, C.textDim[1], C.textDim[2], C.textDim[3], C.text[1], C.text[2], C.text[3])
+            end
+            if typed then
+                GameTooltip:AddDoubleLine("Command", typed, C.textDim[1], C.textDim[2], C.textDim[3], C.goldSoft[1], C.goldSoft[2], C.goldSoft[3])
+            end
+        end
         GameTooltip:Show()
     end)
     widget:HookScript("OnLeave", function(self)

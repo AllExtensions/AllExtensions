@@ -23,7 +23,8 @@
 --   { name, alias = { ... }, get = function() -> bool,             a switch of the module's own that
 --     set = function(on), on = { ... }, off = { ... } }            is not saved (a demo, a test mode)
 -- With summary = "..." the command is listed on the module's card. With needs = "<feature id>"
--- it only exists while that feature runs.
+-- it only exists while that feature runs. The tooltip of a feature's row shows the first
+-- command declared for its switch. An action row shows the command its `command` names.
 --
 -- A module's commands work while the module runs.
 
@@ -132,10 +133,12 @@ function Commands.Declare(module, given)
     end
     if type(given.name) ~= "string" or Squash(given.name) == "" then fail("needs a name") end
     local spec = { name = given.name, alias = given.alias, on = given.on, off = given.off }
+    spec.text = "/ae " .. module.id .. " " .. spec.name
+    local feat
     local kinds = (given.run and 1 or 0) + (given.feature and 1 or 0) + ((given.get or given.set) and 1 or 0)
     if kinds ~= 1 then fail("is one of: run, feature, or get and set") end
     if given.feature then
-        local feat = module.featureById[given.feature]
+        feat = module.featureById[given.feature]
         if not feat or feat.base then fail("'" .. tostring(given.feature) .. "' is no feature with a switch, declared before it") end
         spec.get = function() return F.Wanted(feat) end
         spec.set = function(on) Units.SetFeature(feat, on) end
@@ -156,7 +159,28 @@ function Commands.Declare(module, given)
     Index(module.commandIndex, spec)
     if given.summary ~= nil then
         if type(given.summary) ~= "string" then fail("'summary' must be text") end
-        module.commandList[#module.commandList + 1] = { "/ae " .. module.id .. " " .. spec.name, given.summary }
+        module.commandList[#module.commandList + 1] = { spec.text, given.summary }
+    end
+    if feat then feat.command = feat.command or spec end
+end
+
+-- An action may name a command declared after it, so the names are looked up once the folder
+-- has loaded.
+function Commands.Link(unit)
+    local module = unit.module or unit
+    local function link(action)
+        if not action.commandName then return end
+        action.command = module.commandIndex[Squash(action.commandName)]
+        if not action.command then
+            AE.Report(unit.path, ("action '%s' names the command '%s', which %s does not declare"):format(
+                action.label, action.commandName, module.id))
+        end
+    end
+    for _, row in ipairs(unit.rows) do
+        if row.kind == "action" then link(row.action) end
+    end
+    for _, feat in ipairs(unit.features) do
+        for _, action in ipairs(feat.actions) do link(action) end
     end
 end
 

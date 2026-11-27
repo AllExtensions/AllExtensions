@@ -96,6 +96,7 @@ local function ReadSource(index)
     }
     -- What keeps this folder from running, whatever the player does in the window.
     local api = tonumber(AE.Meta(addon, "X-AllExtensions-API"))
+    source.api = api
     if not api then
         source.problem = "The TOC needs a numeric X-AllExtensions-API value."
     elseif api > AE.API_VERSION then
@@ -234,6 +235,26 @@ function Units.Loading(addon, kind)
     return unit
 end
 
+-- A need in another integration whose integration has loaded and does not declare the feature.
+local function CheckLater(unit)
+    local module = unit.module or unit
+    local units = { module }
+    for _, integration in ipairs(module.integrations) do units[#units + 1] = integration end
+    for _, owner in ipairs(units) do
+        for _, feat in ipairs(owner.features) do
+            for _, entry in ipairs(feat.needsLater) do
+                local integration = module.integrationById[entry.integration]
+                if not entry.reported and integration and integration.loadedSource
+                    and not integration.featureById[entry.feature] then
+                    entry.reported = true
+                    AE.Report(owner.path, ("feature '%s' needs '%s/%s', which %s does not declare")
+                        :format(feat.id, entry.integration, entry.feature, entry.integration))
+                end
+            end
+        end
+    end
+end
+
 local function Load(unit)
     local source = unit.source
     unit.loading = source
@@ -241,6 +262,8 @@ local function Load(unit)
     unit.loading = nil
     if ok and loaded then
         unit.loadedSource = source
+        AE.Commands.Link(unit)
+        CheckLater(unit)
         return true
     end
     unit.loadFailed = true
@@ -279,38 +302,65 @@ local function SetState(unit, state)
     end
 end
 
+-- All features of the units in one order where each comes after the features it needs: the
+-- order declared, except where a need in another integration points ahead. A feature that
+-- reaches one still being walked is in a circle; it is returned in the second table.
+local function Order(units)
+    local order, state, circle = {}, {}, {}
+    local function visit(feat)
+        if state[feat] then return state[feat] == "done" end
+        state[feat] = "walking"
+        for _, need in ipairs(feat.needs) do
+            if visit(need) == false then circle[feat] = true end
+        end
+        for _, entry in ipairs(feat.needsLater) do
+            local need = F.Later(feat, entry)
+            if need and visit(need) == false then circle[feat] = true end
+        end
+        state[feat] = "done"
+        order[#order + 1] = feat
+        return true
+    end
+    for _, unit in ipairs(units) do
+        for _, feat in ipairs(unit.features) do visit(feat) end
+    end
+    return order, circle
+end
+
 -- Turns each feature of a module and its integrations on or off to match what the player
--- chose and what can run. Off: last declared first, so nothing loses what it needs while it
--- still runs. On: in the order declared.
+-- chose and what can run. Off: last of that order first, so nothing loses what it needs while
+-- it still runs. On: first first.
 function Units.Apply(module)
     local units = { module }
     for _, integration in ipairs(module.integrations) do units[#units + 1] = integration end
+    local order, circle = Order(units)
     local want = {}
-    for _, unit in ipairs(units) do
-        for _, feat in ipairs(unit.features) do
-            local ok = unit.state == "active" and not feat.error and F.Wanted(feat)
-            feat.blocked = nil
-            for _, addon in ipairs(feat.conflicts) do
-                if AE.Present(addon) then feat.blocked = addon end
-            end
-            ok = ok and not feat.blocked
-            for _, need in ipairs(feat.needs) do ok = ok and want[need] end
-            want[feat] = ok and true or false
+    for _, feat in ipairs(order) do
+        local ok = feat.unit.state == "active" and not feat.error and F.Wanted(feat) and not circle[feat]
+        feat.blocked = nil
+        for _, addon in ipairs(feat.conflicts) do
+            if AE.Present(addon) then feat.blocked = addon end
         end
-    end
-    for u = #units, 1, -1 do
-        local features = units[u].features
-        for i = #features, 1, -1 do
-            if features[i].running and not want[features[i]] then F.TurnOff(features[i]) end
+        ok = ok and not feat.blocked
+        for _, need in ipairs(feat.needs) do ok = ok and want[need] end
+        for _, entry in ipairs(feat.needsLater) do
+            local need = F.Later(feat, entry)
+            ok = ok and need ~= nil and want[need] == true
         end
+        want[feat] = ok and true or false
     end
-    for _, unit in ipairs(units) do
-        for _, feat in ipairs(unit.features) do
-            if want[feat] and not feat.running then
-                local ready = true
-                for _, need in ipairs(feat.needs) do ready = ready and need.running end
-                if ready and not F.TurnOn(feat) then Bump(unit) end
+    for i = #order, 1, -1 do
+        if order[i].running and not want[order[i]] then F.TurnOff(order[i]) end
+    end
+    for _, feat in ipairs(order) do
+        if want[feat] and not feat.running then
+            local ready = true
+            for _, need in ipairs(feat.needs) do ready = ready and need.running end
+            for _, entry in ipairs(feat.needsLater) do
+                local need = F.Later(feat, entry)
+                ready = ready and need ~= nil and need.running
             end
+            if ready and not F.TurnOn(feat) then Bump(feat.unit) end
         end
     end
 end
@@ -383,6 +433,10 @@ function Units.Locked(feat)
     if feat.blocked then return "conflict" end
     for _, need in ipairs(feat.needs) do
         if not need.running then return "needs" end
+    end
+    for _, entry in ipairs(feat.needsLater) do
+        local need = F.Later(feat, entry)
+        if not (need and need.running) then return "needs" end
     end
     return nil
 end

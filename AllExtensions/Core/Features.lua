@@ -338,10 +338,20 @@ local function Fail(unit, text)
     error((unit.loading and unit.loading.addon or unit.path) .. ": " .. text, 0)
 end
 
+-- The path of a file inside an addon folder.
+function F.Path(addon, file)
+    return "Interface\\AddOns\\" .. addon .. "\\" .. tostring(file or "")
+end
+
+-- allowed: field name -> the API version that brought it.
 local function Fields(unit, what, spec, allowed)
     if type(spec) ~= "table" then Fail(unit, what .. " is declared with a table") end
+    local api = unit.loading and unit.loading.api or AE.API_VERSION
     for key in pairs(spec) do
         if not allowed[key] then Fail(unit, what .. ": unknown field '" .. tostring(key) .. "'") end
+        if allowed[key] > api then
+            Fail(unit, what .. ": '" .. tostring(key) .. "' needs X-AllExtensions-API: " .. allowed[key])
+        end
     end
 end
 
@@ -359,6 +369,31 @@ local function Fn(unit, what, spec, key, required)
     return value
 end
 
+-- image = { file = "Art\\note.tga", width = 256, height = 128 }, stored with its full path.
+local function Image(unit, what, spec)
+    local value = spec.image
+    if value == nil then return nil end
+    if type(value) ~= "table" then Fail(unit, what .. ": 'image' must be a table") end
+    for key in pairs(value) do
+        if key ~= "file" and key ~= "width" and key ~= "height" then
+            Fail(unit, what .. ": image has no field '" .. tostring(key) .. "'")
+        end
+    end
+    local file = value.file
+    if type(file) ~= "string" or file == "" or file:find("[|:]") then
+        Fail(unit, what .. ": the image's 'file' must be text without | and :")
+    end
+    for _, key in ipairs({ "width", "height" }) do
+        local size = value[key]
+        if type(size) ~= "number" or size ~= math.floor(size) or size < 16 or size > 512 then
+            Fail(unit, what .. ": the image's '" .. key .. "' must be a whole number from 16 to 512")
+        end
+    end
+    local path = file
+    if not file:lower():find("^interface[\\/]") then path = F.Path(unit.loading and unit.loading.addon or unit.path, file) end
+    return { path = path, width = value.width, height = value.height }
+end
+
 local function List(unit, what, spec, key)
     local value = spec[key]
     if value == nil then return {} end
@@ -368,7 +403,7 @@ end
 
 local SETTING = {
     id = 1, kind = 1, label = 1, desc = 1, tip = 1, options = 1, default = 1, min = 1, max = 1, step = 1,
-    perCharacter = 1, width = 1, changed = 1,
+    perCharacter = 1, width = 1, changed = 1, image = 2,
 }
 -- What people reach for when they want a switch. A switch is a feature.
 local SWITCH_KINDS = { toggle = 1, switch = 1, boolean = 1, bool = 1, check = 1, checkbox = 1, onoff = 1 }
@@ -397,6 +432,7 @@ function F.DeclareSetting(unit, feat, spec)
         unit = unit, feature = feat, id = id, key = feat and (feat.id .. "." .. id) or id, kind = spec.kind,
         label = Text(unit, what, spec, "label", true), desc = Text(unit, what, spec, "desc"),
         tip = Text(unit, what, spec, "tip"), changed = Fn(unit, what, spec, "changed"),
+        image = Image(unit, what, spec),
         perCharacter = spec.perCharacter and true or false, width = spec.width,
     }
     if type(spec.default) == "boolean" or SWITCH_KINDS[tostring(spec.kind):lower()] then
@@ -440,7 +476,7 @@ function F.DeclareSetting(unit, feat, spec)
     return setting
 end
 
-local ACTION = { label = 1, desc = 1, tip = 1, button = 1, run = 1 }
+local ACTION = { label = 1, desc = 1, tip = 1, button = 1, run = 1, command = 2, image = 2 }
 
 function F.DeclareAction(unit, feat, spec)
     Fields(unit, "an action", spec, ACTION)
@@ -449,7 +485,8 @@ function F.DeclareAction(unit, feat, spec)
         unit = unit, feature = feat,
         label = Text(unit, what, spec, "label", true), desc = Text(unit, what, spec, "desc"),
         tip = Text(unit, what, spec, "tip"), button = Text(unit, what, spec, "button"),
-        run = Fn(unit, what, spec, "run", true),
+        run = Fn(unit, what, spec, "run", true), commandName = Text(unit, what, spec, "command"),
+        image = Image(unit, what, spec),
     }
     if feat then
         feat.actions[#feat.actions + 1] = action
@@ -466,7 +503,7 @@ end
 
 local FEATURE = {
     id = 1, label = 1, desc = 1, tip = 1, default = 1, perCharacter = 1, base = 1, needs = 1, conflicts = 1,
-    settings = 1, actions = 1, notes = 1, start = 1, on = 1, off = 1,
+    settings = 1, actions = 1, notes = 1, start = 1, on = 1, off = 1, image = 2,
 }
 
 function F.Declare(unit, spec)
@@ -485,8 +522,9 @@ function F.Declare(unit, spec)
         unit = unit, id = id, base = base, default = spec.default ~= false,
         label = Text(unit, what, spec, "label", not base), desc = Text(unit, what, spec, "desc"),
         tip = Text(unit, what, spec, "tip"), perCharacter = spec.perCharacter and true or false,
+        image = Image(unit, what, spec),
         start = Fn(unit, what, spec, "start"), on = Fn(unit, what, spec, "on"), off = Fn(unit, what, spec, "off"),
-        needs = {}, conflicts = {}, settings = {}, settingById = {}, actions = {}, notes = {},
+        needs = {}, needsLater = {}, conflicts = {}, settings = {}, settingById = {}, actions = {}, notes = {},
         events = {}, updates = {}, atLogin = {}, wraps = setmetatable({}, { __mode = "k" }),
         started = false, running = false,
     }
@@ -496,10 +534,26 @@ function F.Declare(unit, spec)
     local needs = spec.needs
     if type(needs) == "string" then needs = { needs } end
     if needs ~= nil and type(needs) ~= "table" then Fail(unit, what .. ": 'needs' is a feature id or a list of them") end
+    -- "<integration id>/<feature id>" names a feature of an integration of the same module. That
+    -- integration may load later or never, so the need is kept apart and looked up on every apply.
     for _, other in ipairs(needs or {}) do
-        local need = unit.featureById[other] or (unit.module and unit.module.featureById[other])
-        if not need then Fail(unit, what .. " needs '" .. tostring(other) .. "', which is not declared before it") end
-        feat.needs[#feat.needs + 1] = need
+        if type(other) == "string" and other:find("/", 1, true) then
+            local integrationId, featureId = other:match("^([^/]*)/([^/]*)$")
+            if not (integrationId and integrationId:match(ID) and featureId:match(ID)) then
+                Fail(unit, what .. " needs '" .. other .. "', which is no feature id and no '<integration id>/<feature id>'")
+            end
+            if unit.kind == "integration" and integrationId == unit.id then
+                Fail(unit, what .. " needs '" .. other .. "': an integration names its own features by the plain feature id")
+            end
+            if (unit.loading and unit.loading.api or AE.API_VERSION) < 2 then
+                Fail(unit, what .. ": a need in another integration needs X-AllExtensions-API: 2")
+            end
+            feat.needsLater[#feat.needsLater + 1] = { integration = integrationId, feature = featureId }
+        else
+            local need = unit.featureById[other] or (unit.module and unit.module.featureById[other])
+            if not need then Fail(unit, what .. " needs '" .. tostring(other) .. "', which is not declared before it") end
+            feat.needs[#feat.needs + 1] = need
+        end
     end
     for _, addon in ipairs(List(unit, what, spec, "conflicts")) do
         if type(addon) ~= "string" then Fail(unit, what .. ": 'conflicts' lists addon folder names") end
@@ -525,6 +579,13 @@ function F.Declare(unit, spec)
     local store = StoreOf(unit, feat.perCharacter).features
     if not base and store[id] == nil then store[id] = feat.default end
     return feat
+end
+
+-- The feature a need in another integration points at, or nil while it is not there.
+function F.Later(feat, entry)
+    local module = feat.unit.module or feat.unit
+    local integration = module.integrationById[entry.integration]
+    return integration and integration.featureById[entry.feature] or nil
 end
 
 ---------------------------------------------------------------------------------------------
