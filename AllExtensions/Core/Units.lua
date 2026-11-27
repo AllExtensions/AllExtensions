@@ -42,8 +42,9 @@ AE.order = {}   -- modules in the sidebar's order
 Units.sourceByAddon = {}
 
 local ID = "^[a-z][a-z0-9%-]*$"
--- words /ae already understands: a module of that name could not be opened
-local RESERVED = { settings = 1, options = 1, config = 1, minimap = 1, reset = 1 }
+-- words /ae understands or keeps for the window's own commands: a module of that name could
+-- not be opened. tools/catalog.py reads the list from this line.
+local RESERVED = { settings = 1, options = 1, config = 1, minimap = 1, reset = 1, browse = 1, sidebar = 1 }
 -- the order players know; other modules follow by name
 local OWN_ORDER = { rxp = 1, almanac = 2, qol = 3 }
 Units.DEFAULT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"

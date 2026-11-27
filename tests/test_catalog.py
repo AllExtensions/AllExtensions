@@ -72,6 +72,8 @@ class RuleTests(unittest.TestCase):
         cases = [
             (dict(X_AllExtensions_Module="Bad_Id"), catalog.say("id_form", folder, "module", "`Bad_Id`")),
             (dict(X_AllExtensions_Module="reset"), catalog.say("id_reserved", folder, "reset")),
+            (dict(X_AllExtensions_Module="browse"), catalog.say("id_reserved", folder, "browse")),
+            (dict(X_AllExtensions_Module="sidebar"), catalog.say("id_reserved", folder, "sidebar")),
             (dict(X_AllExtensions_API=None), catalog.say("api_missing", folder)),
             (dict(X_AllExtensions_API="one"), catalog.say("api_missing", folder)),
             (dict(X_AllExtensions_API=str(catalog.core_api() + 1)),

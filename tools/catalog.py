@@ -55,7 +55,6 @@ ICON_GUESSED = (".blp", ".tga", ".jpg", ".jpeg")
 ADDRESS = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
 FILE_LINK = re.compile(r"/(blob|raw|releases/download|archive)/|\.zip$", re.IGNORECASE)
 ID = re.compile(r"[a-z][a-z0-9-]*")
-RESERVED = ("settings", "options", "config", "minimap", "reset")
 USER_AGENT = "allextensions-catalog-check"
 
 # The wording of every message. %s are filled in by the rules below.
@@ -218,6 +217,11 @@ def core_api():
         return int(re.search(r"AE\.API_VERSION\s*=\s*(\d+)", f.read()).group(1))
 
 
+def core_reserved():
+    with open(os.path.join(ROOT, "AllExtensions", "Core", "Units.lua"), encoding="utf-8") as f:
+        return set(re.findall(r"(\w+) = 1", re.search(r"local RESERVED = \{(.*?)\}", f.read()).group(1)))
+
+
 def core_jobs():
     folder = os.path.join(ROOT, "AllExtensions", "Core", "Jobs")
     names = set()
@@ -303,7 +307,7 @@ def read_unit(folder, source, paths, api, jobs, problems):
     for what, value in (("module", module_id), ("integration", integration)):
         if value and not ID.fullmatch(value):
             problems.append(say("id_form", folder, what, quote(value)))
-    if module_id in RESERVED:
+    if module_id in core_reserved():
         problems.append(say("id_reserved", folder, module_id))
     api_value = fields.get("X-AllExtensions-API", "")
     if not re.fullmatch(r"[0-9]+", api_value) or int(api_value) < 1:

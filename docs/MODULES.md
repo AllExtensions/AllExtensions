@@ -65,7 +65,7 @@ Example.lua
 | `LoadOnDemand: 1` | yes | AllExtensions asks the game to load the folder when the module or integration can run. A folder without this line is refused. |
 | `Dependencies` | yes | `AllExtensions`, then the module's own addon if it has one. |
 | `X-AllExtensions-API` | yes | The API the folder was written for is `1` or `2`. API 2 adds `command` on an action, `image` on a feature, setting, or action, and a `needs` entry that names a feature of another integration. Set this TOC field to `2` if the folder uses any of these. A module for a newer API than the installed AllExtensions is listed as "Needs update" and not loaded. |
-| `X-AllExtensions-Module` | yes | The module's id: lowercase letters, digits and hyphens, starting with a letter. Saved settings and `/ae <id>` use it. `settings`, `options`, `config`, `minimap` and `reset` are taken. |
+| `X-AllExtensions-Module` | yes | The module's id: lowercase letters, digits and hyphens, starting with a letter. Saved settings and `/ae <id>` use it. `settings`, `options`, `config`, `minimap`, `reset`, `browse` and `sidebar` are taken. |
 | `X-AllExtensions-Name` | no | The module's name throughout AllExtensions. The `/ae` command also accepts this name. If omitted, AllExtensions uses `Title` from the module's TOC. |
 | `X-AllExtensions-Addon` | no | The folder name of the module's own addon. The module is loaded once that addon is loaded. |
 | `X-AllExtensions-AddonTitle` | no | That addon's name as people know it, for "RestedXP Guides is not installed". |
@@ -444,7 +444,7 @@ To start a module, select **Use this template** in the
 | Addon folders | Include at least one module or integration. Put each addon folder at the top of the repository with a TOC named `<folder>.toc`. |
 | Loading | Set `LoadOnDemand: 1`. Set `X-AllExtensions-API` to a whole number from 1 to the core's API version. |
 | Module and integration ids | Start with a lowercase letter. Use only lowercase letters, digits, and hyphens. |
-| Module ids | Give each module in the repository a different id. The core reserves `settings`, `options`, `config`, `minimap`, and `reset`. |
+| Module ids | Give each module in the repository a different id. The core reserves `settings`, `options`, `config`, `minimap`, `reset`, `browse`, and `sidebar`. |
 | Integration ids | Within the repository, give each integration of the same module a different id. |
 | Module icon | Set `IconTexture` to a game icon or a picture file in the module's addon folder. Include the picture file in the repository if you use one. |
 | Integration TOC | Set `X-AllExtensions-Addon` to the folder name of the addon the integration connects to. |
