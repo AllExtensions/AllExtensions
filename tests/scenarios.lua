@@ -857,8 +857,9 @@ function Scenarios.browse_catalog_none()
     AE.UI.Browse.Open()
     local b = browse()
     eq(AE.Catalog.format, 1, "the data file is loaded")
-    eq(#AE.Catalog.modules, 0, "and is empty for now")
-    eq(listed(), INSTALLED, "the installed modules")
+    AE.Catalog = { format = 1, date = "2026-11-20", modules = {} }
+    AE:RefreshUI()
+    eq(listed(), INSTALLED, "an empty catalog: the installed modules")
     check(not b.statusDrop:IsShown() and not b.statusText:IsShown(), "no Status dropdown")
     check(not b.date:IsShown(), "and no date")
 
