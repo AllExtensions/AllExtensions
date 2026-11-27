@@ -9,7 +9,8 @@ These folders are what gets installed and packed. AllExtensions itself comes fir
 
 A Lua file may hold lines that are installed but not packed: a demo, a test command. They
 stand between a "--@do-not-package@" line and a "--@end-do-not-package@" line, the tags the
-BigWigs packager uses for this.
+BigWigs packager uses for this. The files such lines need (the pictures of a demo) are in a
+folder named "do-not-package", which tools/build.py leaves out of the zip.
 """
 import os
 import sys

@@ -19,7 +19,8 @@ module repository (tools/addons.py). The template and catalog repositories and t
 
 The lines of a Lua file between "--@do-not-package@" and "--@end-do-not-package@" are packed
 as empty lines (tools/addons.py). tools/install.py copies them as they are. The tests run on
-the packed form: tests/run_tests.py --packed.
+the packed form: tests/run_tests.py --packed. A folder named "do-not-package" inside an addon
+folder holds the files of such lines (the pictures of a demo): it is installed and not packed.
 
 The tests run with .venv/bin/python when this repository has a .venv folder, and with the
 Python that runs this script when it has none. They need lupa.
@@ -35,7 +36,7 @@ import addons
 import catalog
 
 ROOT = addons.ROOT
-SKIP = re.compile(r"\.(bak|orig|tmp|psd|xcf)$|(^|/)(\.|Thumbs\.db$|desktop\.ini$)", re.IGNORECASE)
+SKIP = re.compile(r"\.(bak|orig|tmp|psd|xcf)$|(^|/)(\.|Thumbs\.db$|desktop\.ini$|do-not-package/)", re.IGNORECASE)
 
 
 def read(path):
@@ -57,6 +58,11 @@ def files_in(folder):
         for name in sorted(files):
             found.append(os.path.relpath(os.path.join(here, name), folder).replace(os.sep, "/"))
     return found
+
+
+def packed_files(folder):
+    """The files of an addon folder that go into its zip."""
+    return [file for file in files_in(folder) if not SKIP.search(file)]
 
 
 def check_toc(name, folder):
@@ -125,9 +131,8 @@ def build(repo=ROOT, skip_tests=False):
 
     entries = []
     for name, folder in found:
-        for file in files_in(folder):
-            if not SKIP.search(file):
-                entries.append((os.path.join(folder, file), name + "/" + file))
+        for file in packed_files(folder):
+            entries.append((os.path.join(folder, file), name + "/" + file))
     entries.append((os.path.join(repo, "LICENSE"), main + "/LICENSE.txt"))
     if has_changelog:
         entries.append((changelog, main + "/CHANGELOG.md"))
