@@ -376,6 +376,24 @@ class ListTests(unittest.TestCase):
         self.assertEqual(results[0].notes, [catalog.say("note_parent", "`example`", "`other`")])
         self.assertEqual(catalog.entries(results), [])
 
+    def test_a_folder_without_a_project_takes_the_one_of_its_repository(self):
+        files = one(X_Curse_Project_ID="42")
+        files["AllExtensions_Example_Other/AllExtensions_Example_Other.toc"] = toc(
+            X_AllExtensions_Integration="other", X_AllExtensions_Addon="Other", IconTexture=None)
+        module, = catalog.entries(catalog.evaluate([self.add("One", files)]))
+        self.assertEqual(module["integrations"][0]["link"], "https://www.curseforge.com/projects/42")
+
+    def test_two_projects_in_a_repository_leave_the_repository_as_the_link(self):
+        files = one(X_Curse_Project_ID="42")
+        files["AllExtensions_Second/AllExtensions_Second.toc"] = toc(
+            X_AllExtensions_Module="second", X_Curse_Project_ID="43")
+        files["AllExtensions_Example_Other/AllExtensions_Example_Other.toc"] = toc(
+            X_AllExtensions_Integration="other", X_AllExtensions_Addon="Other", IconTexture=None)
+        address = self.add("One", files)
+        module = next(m for m in catalog.entries(catalog.evaluate([address])) if m["id"] == "example")
+        self.assertEqual(module["link"], "https://www.curseforge.com/projects/42")
+        self.assertEqual(module["integrations"][0]["link"], address)
+
     def test_a_failing_line_is_left_out_and_the_run_goes_on(self):
         bad = self.add("Bad", one(LoadOnDemand=None))
         good = self.add("Good", one())

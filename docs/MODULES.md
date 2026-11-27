@@ -464,9 +464,11 @@ The game can't read the catalog online. Before a release, `python3 tools/catalog
 writes a dated copy for the core. After the merge, your module appears in Browse modules
 with the next release of AllExtensions.
 
-For a module you haven't installed, Browse modules links to its CurseForge page if the
-module TOC has `X-Curse-Project-ID`. Otherwise it links to the repository page. This field
-is optional for the catalog. Use the project number under About Project on CurseForge.
+Browse modules links a module or integration to the CurseForge page named by
+`X-Curse-Project-ID` in its own TOC. A folder without the field uses that page if the other
+folders in its repository name exactly one project, so an integration links to its module's
+download. If they name no project or more than one, the folder links to the repository page.
+The field is optional and takes the project number under About Project on CurseForge.
 
 ## Not in API 1
 

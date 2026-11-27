@@ -396,9 +396,14 @@ def evaluate(addresses, local=False):
     return results
 
 
-def link(address, unit):
-    if unit["curse"] and unit["curse"].isdigit():
-        return "https://www.curseforge.com/projects/" + unit["curse"]
+def link(address, unit, units=()):
+    """Where a player gets an addon folder: its own CurseForge project, else the one project
+    the folders of its repository name (an integration ships in its module's download), else
+    the repository."""
+    named = {other["curse"] for other in units if other["curse"]}
+    project = unit["curse"] or (named.pop() if len(named) == 1 else None)
+    if project and project.isdigit():
+        return "https://www.curseforge.com/projects/" + project
     return address
 
 
@@ -411,7 +416,7 @@ def entries(results):
         for unit in result.units:
             if unit["kind"] != "module":
                 continue
-            where = link(result.address, unit)
+            where = link(result.address, unit, result.units)
             if unit["id"] not in modules:
                 icon = unit["icon"]
                 modules[unit["id"]] = {
@@ -432,7 +437,7 @@ def entries(results):
                 modules[unit["module"]]["integrations"].append({
                     "id": unit["id"], "name": unit["name"] or unit["id"], "folder": unit["folder"],
                     "author": unit["author"], "addon": unit["addon"], "addonTitle": unit["addonTitle"],
-                    "link": link(result.address, unit)})
+                    "link": link(result.address, unit, result.units)})
     for entry in modules.values():
         more = []
         for part in [entry] + entry["sources"] + entry["integrations"]:
