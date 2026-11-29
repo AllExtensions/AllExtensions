@@ -3630,6 +3630,61 @@ function Scenarios.rxp_unneeded_tooltip()
     noErrors("quests not needed, tooltip")
 end
 
+-- Quests not needed: the note under the title of a row's tooltip, for a quest with nothing
+-- left to do after it in its chain. It says where the quest stands in its chain: in none, at
+-- its end, or before quests you completed or have in your quest log. A quest with a later
+-- quest to do has no note: the chain section lists that quest. The quest IDs are made up.
+function Scenarios.rxp_unneeded_tooltip_note()
+    fakeRXP()
+    RXP.currentGuide.steps = { { elements = {} }, { elements = { { tag = "accept", questId = 60 } } } }
+    RXP.guides, RXP.FetchGuide, RXP.IsGuideActive = {}, function() end, function() return true end
+    C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 9411 or id == 9414 end
+    S.quests = {
+        { questID = 9410, title = "On Its Own" }, { questID = 9412, title = "Tail End" },
+        { questID = 9413, title = "Has More" }, { questID = 9415, title = "Goes On" },
+    }
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(30)
+    local panel = _G.AllExtensionsRXPUnneeded
+    eq(panel and panel:IsShown() and panel.tab.text:GetText(), "Quests not needed (4)", "four quests no step needs")
+    local function tipOf(id)
+        for _, row in ipairs(panel.rows) do
+            if row.entry and row.entry.id == id then return hover(row) end
+        end
+        error("no panel row for quest " .. id, 2)
+    end
+    has(tipOf(9412), "Tail End | \nNot in this guide\nThe rest of the chain is still loading. Hover again in a moment.\n",
+        "without quest data the quests after it are not known yet")
+
+    fakeQuestie({
+        [9410] = { name = "On Its Own" },
+        [9411] = { name = "Done Before" },
+        [9412] = { name = "Tail End", preQuestSingle = { 9411 } },
+        [9413] = { name = "Has More" },
+        [9414] = { name = "Done After", preQuestSingle = { 9413 } },
+        [9415] = { name = "Goes On" },
+        [9416] = { name = "Next Part", preQuestSingle = { 9415 } },
+    })
+    S.Advance(30) -- the quests after each quest are read
+    local NONE, LAST = "\nNot part of a chain\n", "\nLast quest in the chain\n"
+    local REST = "\nRest of the chain is completed or in your quest log\n"
+    local tip = tipOf(9410)
+    has(tip, "On Its Own | \nNot in this guide" .. NONE, "a quest with nothing before or after it is in no chain")
+    check(not tip:find("Chain:", 1, true), "and its tooltip has no chain section")
+
+    tip = tipOf(9412)
+    has(tip, "Tail End | \nNot in this guide" .. LAST, "a quest with quests before it and none after it ends its chain")
+    has(tip, "\nChain:\n", "and the chain section follows")
+
+    has(tipOf(9413), "Has More | \nNot in this guide" .. REST, "a quest whose later quest you completed")
+
+    tip = tipOf(9415)
+    check(not (tip:find(NONE, 1, true) or tip:find(LAST, 1, true) or tip:find(REST, 1, true)),
+        "a quest with a later quest to do has no note")
+    has(tip, "Next Part", "the chain section lists that quest")
+    noErrors("quests not needed, tooltip note")
+end
+
 -- Missing quests: an auction house step (#ah) buys an item for a quest you pick up later.
 -- 37-38 Swamp of Sorrows: buy a Moonsteel Broadsword (3853) for Jarl Needs a Blade (1203),
 -- which the next guide picks up and turns in.
