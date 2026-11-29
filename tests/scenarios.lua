@@ -3216,8 +3216,16 @@ function Scenarios.rxp_module()
     for _, row in ipairs(page.rows) do
         if row.spec.label then drawn[#drawn + 1] = row.spec.label .. " " .. (row.spec.indent or 0) end
     end
-    eq(table.concat(drawn, " | "), "Track only step quests 0 | Quest choices 0 | Show guide panels 0 | Missing quests 1 | "
-        .. "Unavailable quests 1 | Quests not needed 1 | Mark quests needed later 0", "the module's own section")
+    eq(table.concat(drawn, " | "), "Track only step quests 0 | Show guide panels 0 | Missing and unavailable quests 1 | "
+        .. "Quests not needed 1 | Mark quests needed later 0 | Quest choices 0", "the module's own section")
+    -- The reset covers the tracker and the panels: it is the last row, in a block of its own.
+    local blockOf = {}
+    for _, m in ipairs(page.marks) do
+        for _, p in ipairs(m.rows) do blockOf[p.frame.spec.label or p.frame] = m end
+    end
+    eq(#blockOf["Quest choices"].rows, 1, "the reset row stands alone in its block")
+    eq(#blockOf["Track only step quests"].rows, 5, "the five feature rows share one")
+    eq(blockOf["Mark quests needed later"], blockOf["Track only step quests"], "from the first to the last")
     check(page.sections.questie ~= nil and page.sections.almanac ~= nil, "its integrations have their sections")
     eq(mod.integrationById.questie.state, "missing", "the one for Questie waits for Questie")
     eq(mod.integrationById.almanac.label, "Almanac · Oldkisik", "each named after its addon and author")
@@ -3335,7 +3343,7 @@ function Scenarios.rxp_missing_same_step()
     } }
     RXP.RXPFrame.activeSteps = { step }
     S.quests = { { questID = 5762, title = "Hemet Nesingwary" } }
-    start({ RXPGuides = "v4.11.40" })
+    local AE = start({ RXPGuides = "v4.11.40" })
     S.Advance(30)
     local panel = _G.AllExtensionsRXPMissing
     check(not (panel and panel:IsShown()), "no missing quests when the step picks up and turns in 583"
@@ -3351,6 +3359,17 @@ function Scenarios.rxp_missing_same_step()
     eq(panel and panel.tab.text:GetText(), "Missing quest", "583 itself: you can pick it up now")
     local waiting = _G.AllExtensionsRXPUnavailable
     eq(waiting and waiting:IsShown() and waiting.tab.text:GetText(), "Unavailable quests (2)", "both follow-ups wait for 583")
+
+    -- One switch turns both panels on and off.
+    AE:Open("rxp")
+    local page = window().pages.rxp
+    check(not hasRow(page, "Missing quests") and not hasRow(page, "Unavailable quests"), "no switch per panel")
+    local row = rowByLabel(page, "Missing and unavailable quests")
+    row.switch:Click()
+    check(not panel:IsShown() and not waiting:IsShown(), "switch off: both panels hidden")
+    row.switch:Click()
+    check(panel:IsShown() and waiting:IsShown(), "switch on: both panels back")
+    eq(waiting.tab.text:GetText(), "Unavailable quests (2)", "with their rows")
     noErrors("missing quests, same step")
 end
 
@@ -3383,10 +3402,11 @@ function Scenarios.rxp_unavailable_level()
     eq(panel.tab.text:GetText(), "Unavailable quest", "demo off: the real row again")
     --@end-do-not-package@
 
-    -- Its own switch: off hides the panel and doesn't move the row to Missing quests.
+    -- One switch for this panel and Missing quests: off hides the panel and doesn't move the
+    -- row to Missing quests.
     AE:Open("rxp")
     local page = window().pages.rxp
-    local row = rowByLabel(page, "Unavailable quests")
+    local row = rowByLabel(page, "Missing and unavailable quests")
     row.switch:Click()
     check(not panel:IsShown(), "switch off: panel hidden")
     check(not missing:IsShown(), "and the quest is not in Missing quests")

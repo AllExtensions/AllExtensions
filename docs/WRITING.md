@@ -63,7 +63,7 @@ also holds for what module authors read (`docs/MODULES.md`).
 | --- | --- | --- |
 | Label | Sentence case, no period. It is clear without the line under it. Its shape depends on the control: see the next five rows. | |
 | Switch label | A verb phrase that says what the addon does while the switch is on. It completes "When this is on, AllExtensions will …" and starts with one of the label verbs below. | `Hide lower-level quest icons` |
-| Switch label under a parent switch | The name of the thing the row shows, as the screen names it. No verb: the parent switch has it. | `Missing quests` under `Show guide panels` |
+| Switch label under a parent switch | The name of the thing the row shows, as the screen names it. No verb: the parent switch has it. | `Quests not needed` under `Show guide panels` |
 | Setting label | A noun that names the value, never a verb. The label and the value read as a pair. | `Key to hold`, `Size` |
 | Action label | A noun that names what the button acts on. The button is one verb. The button and the label read as a command. | `Quest choices` beside `Reset` |
 | Option of a choice | A fragment, no period. All options of one setting have the same form. | `Alt`, `Ctrl` |
