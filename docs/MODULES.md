@@ -294,8 +294,10 @@ A command has a `name`, optional other names in `alias`, and one of:
 - `get` and `set`: a switch of the module's own. `get` returns the switch state. `set(on)`
   applies it. The module decides where to keep the state.
 
-`summary` puts the command on the module's card. A command with `needs` runs only while that
-feature runs. A module's commands work while the module runs.
+A `summary` lists the command under USEFUL COMMANDS on the module's card. Choose commands
+players are likely to type or put in a macro. The list starts folded. The window remembers
+whether it is open for each module across characters. A command with `needs` runs only while
+that feature runs. A module's commands work while the module runs.
 
 The tooltip for a feature's switch shows the first command declared for that switch on a line
 of its own, with no field to add. For an action's button, the row's tooltip shows the command

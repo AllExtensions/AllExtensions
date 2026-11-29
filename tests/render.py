@@ -4,7 +4,8 @@
     .venv/bin/python tests/render.py [output folder]      default: dist/preview
 
 It loads the addon and its modules on the offline stand-in (tests/wowstub.lua, set up as in
-run_tests.py), fakes the addons the modules are for, opens each page from the sidebar and
+run_tests.py), fakes the addons the modules are for, opens each page from the sidebar (one
+card also with its commands shown) and
 the Browse modules window (a chosen module, a search, a search without results, and a module
 with several sources from tests/addons), and draws what was laid out: our own textures as they
 are, the game's
@@ -319,6 +320,13 @@ def main():
     for key in ("rxp", "almanac", "qol", "settings"):
         click(key)
         draw(lua, ["AllExtensionsFrame"], os.path.join(out_dir, "page-%s.png" % key))
+
+    # a card's useful commands, shown after a click on their caption
+    commands = lua.eval("function() WowStub.private.AllExtensions.UI.Peek().pages.rxp.commands.hit:Click() end")
+    click("rxp")
+    commands()
+    draw(lua, ["AllExtensionsFrame"], os.path.join(out_dir, "page-rxp-commands.png"))
+    commands()
 
     browse = lua.globals().Browse
     browse.open()

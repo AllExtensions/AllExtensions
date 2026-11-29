@@ -20,7 +20,9 @@ An integration connects a module to one more addon. Each integration has its own
 
 Type `/ae` or click the minimap button. You can also set a key under Key Bindings > AllExtensions or use the minimap's addon list if your client has one.
 
-Each module's card shows its description, status, and main commands. For an addon the module extends, Loaded means the addon runs in this session. Not loaded means it is installed but isn't running. Not installed means the game can't find it.
+Each module's card shows its description and status. For an addon the module extends, Loaded means the addon runs in this session. Not loaded means it is installed but isn't running. Not installed means the game can't find it.
+
+If the card shows USEFUL COMMANDS, click the caption to open or fold the list. If a switch or button has a command, its row's tooltip shows it.
 
 The card lists integrations under INTEGRATIONS and shared jobs under USES. A shared job lets a module ask the core for a route or for quest data. For routes, the core tries Shortest Path Forever, then TomTom, then the game's map pin. The same module can use any of the three. For quest chains, levels, and locations, the core asks Questie.
 
@@ -41,7 +43,7 @@ Open Settings at the bottom of the sidebar. Use it to change the size of both wi
 
 Case and punctuation don't matter. A module's commands work while the module runs. You can leave out the module name if the command name is free. The core's own commands take priority.
 
-If AllExtensions doesn't recognize a command, it opens the window. If you named a module and its sidebar entry is visible, it opens that module.
+If AllExtensions doesn't recognize a command, it opens the window. If you named a module with a visible sidebar entry, it opens that module's page. Any USEFUL COMMANDS list on that page opens for that visit.
 
 </details>
 

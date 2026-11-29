@@ -1962,6 +1962,7 @@ function Scenarios.folding()
         M:Feature({ id = "kid", label = "Kid", needs = "parent" })
         M:Feature({ id = "grand", label = "Grand", needs = "kid" })
         M:Feature({ id = "last", label = "Last" })
+        M:Command({ name = "ping", summary = "Say hello", run = function() end })
     end
     TestKitOther = function(I)
         I:Feature({ id = "first", label = "First" })
@@ -1971,6 +1972,29 @@ function Scenarios.folding()
     AE:Open("kit")
     local page = window().pages.kit
     local function row(label) return rowByLabel(window().pages.kit, label) end
+
+    -- the commands on the card: folded until the player opens them
+    local function onCard(text) return textsIn(window().pages.kit.card):find(text, 1, true) ~= nil end
+    local commands, cardHeight = page.commands, page.card.y
+    check(onCard("USEFUL COMMANDS") and not onCard("/ae kit ping") and not onCard("Say hello"),
+        "the card names its useful commands and hides them at first")
+    check(commands.chevron:GetRotation() > 0, "the chevron points right")
+    check(commands.hit:GetLeft() <= commands.title:GetLeft() and commands.hit:GetRight() >= commands.chevron:GetRight(),
+        "a click on the caption or on the chevron reaches the same control")
+    commands.hit:Click()
+    check(onCard("/ae kit ping") and onCard("Say hello"), "a click shows them")
+    eq(commands.chevron:GetRotation(), 0, "the chevron points down")
+    check(page.card.y > cardHeight, "and the card grows")
+    eq(AllExtensionsDB.ui.folded["kit:commands"], false, "the state is saved")
+    AE.modules.kit.version = (AE.modules.kit.version or 0) + 1
+    AE:Open("kit")
+    page = window().pages.kit
+    check(onCard("/ae kit ping"), "a new page starts with them shown")
+    page.commands.hit:Click()
+    check(not onCard("/ae kit ping"), "a second click hides them")
+    eq(page.card.y, cardHeight, "and the card is as long as before")
+    eq(AllExtensionsDB.ui.folded, nil, "and nothing is left in the saved state")
+
     local function headings()
         local list = {}
         for _, f in ipairs({ window().pages.kit.scroll.child:GetChildren() }) do
@@ -2154,6 +2178,23 @@ function Scenarios.commands()
     eq(window().active, "second", "/ae second opens the module")
     eq(AE:Command("kit settings"), true, "/ae kit settings")
     eq(window().active, "kit", "opens the module")
+    local function listed() return textsIn(window().pages.kit.card):find("/ae kit ping", 1, true) ~= nil end
+    check(not listed(), "with its useful commands folded")
+    eq(AE:Command("kit nonsense"), false, "a word that is no command of the open module")
+    check(listed(), "shows the module's useful commands without a click")
+    eq(AllExtensionsDB.ui.folded, nil, "and does not save that")
+    openPage("second")
+    openPage("kit")
+    check(not listed(), "they are folded again after the page was left")
+    eq(AE:Command("lamp banana"), false, "a command without its module, with a word it does not know")
+    check(listed(), "shows them too")
+    window().pages.kit.commands.hit:Click()
+    check(not listed(), "a click folds them")
+    eq(AllExtensionsDB.ui.folded, nil, "and saves nothing, as folded is the default")
+    AE:Command("kit nonsense")
+    AE:Command("")
+    AE:Command("kit")
+    check(not listed(), "they are folded again after the window was closed")
     eq(AE:Command("second nonsense"), false, "a module with a word that is no command of it")
     eq(window().active, "second", "opens the module")
     eq(AE:Command("nonsense"), false, "a word that is nothing")
@@ -4305,8 +4346,13 @@ function Scenarios.texts_fit()
     AE:Open()
     check(window().reloadBar:IsShown(), "the reload bar is shown")
     for _, mod in ipairs(AE.order) do
-        openPage(mod.id)
+        local page = openPage(mod.id)
         textsFit("page " .. mod.id)
+        if page.commands then
+            page.commands.hit:Click()
+            textsFit("page " .. mod.id .. ", with its commands")
+            page.commands.hit:Click()
+        end
     end
     openPage("settings")
     textsFit("page settings")

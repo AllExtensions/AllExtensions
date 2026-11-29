@@ -167,8 +167,9 @@ function AE:Toggle(page)
     if AE.UI.Toggle then AE.Try("window", AE.UI.Toggle, page) end
 end
 
-function AE:Open(page)
-    if AE.UI.Open then AE.Try("window", AE.UI.Open, page) end
+-- commands: also shows the useful commands on the module's card, for what was typed wrong.
+function AE:Open(page, commands)
+    if AE.UI.Open then AE.Try("window", AE.UI.Open, page, commands) end
 end
 
 -- Called after anything the window shows has changed, so an open window follows.

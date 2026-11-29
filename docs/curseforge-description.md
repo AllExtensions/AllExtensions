@@ -41,7 +41,7 @@ If the game is running, restart it so it finds the new addons. In the game's Add
 
 Case and punctuation don't matter. A module's commands work while the module runs. You can leave out the module name if the command name is free. The core's own commands take priority.
 
-If AllExtensions doesn't recognize a command, it opens the window. If you named a module and its sidebar entry is visible, it opens that module.
+If AllExtensions doesn't recognize a command, it opens the window. If you named a module with a visible sidebar entry, it opens that module's page. Any USEFUL COMMANDS list on that page opens for that visit.
 
 </div>
 

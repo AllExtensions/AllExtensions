@@ -51,19 +51,22 @@ local HEAD_GAP_UNDER, HEAD_GAP_ABOVE = 10, 20
 local BLOCK_GAP = 8 -- between two boxes of one section (a module's break): less than around a heading
 local FOLD_W = 26 -- room at the right of a master row for its chevron
 
--- Folded sections and masters, saved with the window's state: section key = the integration's
--- path, master key = the feature's path.
-function Pages.Folded(key)
-    local folded = AE.db.ui.folded
-    return folded ~= nil and folded[key] == true
+-- What is folded, saved with the window's state: section key = the integration's path, master
+-- key = the feature's path, the commands on a module's card = the module's id and ":commands".
+-- byDefault: true for what is folded until the player opens it. Only the state that is not
+-- the default is saved.
+function Pages.Folded(key, byDefault)
+    local saved = AE.db.ui.folded and AE.db.ui.folded[key]
+    if saved == nil then return byDefault == true end
+    return saved == true
 end
 
-function Pages.SetFolded(key, on)
+function Pages.SetFolded(key, on, byDefault)
     local folded = AE.db.ui.folded
-    if on then
+    if on ~= (byDefault == true) then
         folded = folded or {}
         AE.db.ui.folded = folded
-        folded[key] = true
+        folded[key] = on
     elseif folded then
         folded[key] = nil
         if next(folded) == nil then AE.db.ui.folded = nil end
@@ -418,6 +421,11 @@ local function Stack(frame, inner)
     frame.y, frame.items = PAD, {}
 
     local function place(self, item)
+        if item.hidden then
+            local hidden = item.hidden()
+            item.region:SetShown(not hidden)
+            if hidden then return end
+        end
         self.y = self.y + item.gap
         item.region:SetPoint("TOPLEFT", self, "TOPLEFT", PAD + item.x, -self.y)
         local h = item.h
@@ -425,10 +433,11 @@ local function Stack(frame, inner)
         self.y = self.y + (h or item.region:GetHeight() or 0)
     end
     -- puts a region under what is there; h: its height, a number or a function that returns
-    -- it; nil: the region's own
-    function frame:Add(region, gap, h, x)
+    -- it; nil: the region's own. hidden: a function; while it returns true the region is
+    -- hidden and takes no room.
+    function frame:Add(region, gap, h, x, hidden)
         self.top = self.top or self.y
-        local item = { region = region, gap = gap or 0, h = h, x = x or 0 }
+        local item = { region = region, gap = gap or 0, h = h, x = x or 0, hidden = hidden }
         self.items[#self.items + 1] = item
         place(self, item)
     end
@@ -449,6 +458,30 @@ local function Stack(frame, inner)
         local fs = W.Caption(self, str)
         self:Add(fs, gap or 16, 12)
         return fs
+    end
+    -- a caption with a chevron: a click on either hides or shows what the caller adds with
+    -- `hidden` = the function this returns. key: where the state is saved (Pages.Folded); it
+    -- is folded until the player opens it. Also returns the caption's frame. Its Reveal(true)
+    -- shows what is folded without saving that, until a click or Reveal(false).
+    function frame:FoldCaption(str, key)
+        local holder = CreateFrame("Frame", nil, self)
+        holder:SetSize(inner, 12)
+        holder.title = W.Caption(holder, str)
+        holder.title:SetPoint("LEFT", 0, 0)
+        local revealed = false
+        local function folded() return not revealed and Pages.Folded(key, true) end
+        holder.chevron, holder.hit = W.FoldChevron(holder, holder.title, function()
+            local was = folded()
+            revealed = false
+            Pages.SetFolded(key, not was, true)
+            self:Restack()
+        end, 10, 4)
+        function holder:Reveal(on) revealed = on end
+        self:Add(holder, 16, function()
+            holder.chevron:SetFolded(folded())
+            return 12
+        end)
+        return folded, holder
     end
     function frame:Rule(gap)
         local line = self:CreateTexture(nil, "ARTWORK")
@@ -489,17 +522,17 @@ local function Stack(frame, inner)
         holder.label = text
         return holder
     end
-    -- command lines: the command, and under it what it does
-    function frame:Commands(list)
+    -- command lines: the command, and under it what it does. hidden: as in Add.
+    function frame:Commands(list, hidden)
         for i, command in ipairs(list) do
             local fs = W.Text(self, "GameFontHighlightSmall", 11, C.goldSoft)
             fs:SetWidth(inner)
             fs:SetText(command[1])
-            self:Add(fs, i == 1 and 8 or 6, function() return 13 + W.Extra(fs) end)
+            self:Add(fs, i == 1 and 8 or 6, function() return 13 + W.Extra(fs) end, nil, hidden)
             local what = W.Text(self, "GameFontHighlightSmall", 11, C.textDim)
             what:SetWidth(inner)
             what:SetText(command[2])
-            self:Add(what, 2, function() return 12 + W.Extra(what) end)
+            self:Add(what, 2, function() return 12 + W.Extra(what) end, nil, hidden)
         end
     end
     return frame
@@ -897,9 +930,19 @@ function Pages.Module(parent, module)
             end
         end
     end
+    -- The commands the module gave a summary. A row's tooltip shows the command of its own
+    -- switch or button, so this list is folded until the player opens it.
     if #module.commandList > 0 then
-        card:Caption("COMMANDS")
-        card:Commands(module.commandList)
+        local folded
+        folded, page.commands = card:FoldCaption("USEFUL COMMANDS", module.id .. ":commands")
+        card:Commands(module.commandList, folded)
+        -- A command that was not understood opens the page to show these: without a click,
+        -- until the page is left.
+        function page:ShowCommands()
+            self.commands:Reveal(true)
+            card:Restack()
+        end
+        page:SetScript("OnHide", function() page.commands:Reveal(false) end)
     end
     card:Restack()
 

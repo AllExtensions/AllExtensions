@@ -249,7 +249,8 @@ function UI.Refresh()
     end
 end
 
-function UI.Open(key)
+-- commands: also shows the useful commands on the card of the module's page.
+function UI.Open(key, commands)
     if not AE.db then return end -- before the saved settings are in
     if not frame then
         local ok, err = pcall(Build)
@@ -261,6 +262,8 @@ function UI.Open(key)
         end
     end
     Select(key or active)
+    local page = commands and key == active and pages[key]
+    if page and page.ShowCommands then page:ShowCommands() end
     frame:Show()
 end
 

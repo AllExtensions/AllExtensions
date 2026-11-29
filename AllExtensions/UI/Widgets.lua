@@ -731,6 +731,30 @@ end
 -- Small pieces
 ---------------------------------------------------------------------------------------------
 
+-- A chevron right of title, for a heading that folds what stands under it, and a button over
+-- both: a click calls onClick. The button reaches from the top left of frame to 6 right of the
+-- chevron, and pad above and below. chevron:SetFolded(on) turns it from down (shown) to right
+-- (hidden). size: 12 if nil.
+function W.FoldChevron(frame, title, onClick, size, pad)
+    local chevron = frame:CreateTexture(nil, "OVERLAY")
+    chevron:SetSize(size or 12, size or 12)
+    chevron:SetTexture(Tex("chevron"))
+    chevron:SetPoint("LEFT", title, "RIGHT", 6, 0)
+    local hit = CreateFrame("Button", nil, frame)
+    hit:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, pad or 0)
+    hit:SetPoint("BOTTOMRIGHT", chevron, "BOTTOMRIGHT", 6, -(pad or 0))
+    local function paint(bright)
+        local c = bright and C.chosenText or C.accent
+        chevron:SetVertexColor(c[1], c[2], c[3])
+    end
+    paint(false)
+    hit:SetScript("OnEnter", function() paint(true) end)
+    hit:SetScript("OnLeave", function() paint(false) end)
+    hit:SetScript("OnClick", onClick)
+    function chevron:SetFolded(on) self:SetRotation(on and math.pi / 2 or 0) end
+    return chevron, hit
+end
+
 -- Heading of a block of rows: gold title. f:Fit(width, right) sets its width and keeps right
 -- free at its right end. A title too long for one line there wraps and the heading grows.
 function W.Section(parent, text)
@@ -741,29 +765,14 @@ function W.Section(parent, text)
     title:SetText(text)
     f.title = title
 
-    -- A chevron right of the title; a click on it or on the title calls onClick. f:SetFolded(on)
-    -- turns the chevron from down (shown) to right (hidden). Call it before Fit.
+    -- A chevron right of the title; a click on it or on the title calls onClick. Call it
+    -- before Fit.
     function f:MakeFoldable(onClick)
         self.foldable = true
-        local chevron = self:CreateTexture(nil, "OVERLAY")
-        chevron:SetSize(12, 12)
-        chevron:SetTexture(Tex("chevron"))
-        chevron:SetPoint("LEFT", title, "RIGHT", 6, 0)
-        local hit = CreateFrame("Button", nil, self)
-        hit:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0)
-        hit:SetPoint("BOTTOMRIGHT", chevron, "BOTTOMRIGHT", 6, 0)
-        local function paint(bright)
-            local c = bright and C.chosenText or C.accent
-            chevron:SetVertexColor(c[1], c[2], c[3])
-        end
-        paint(false)
-        hit:SetScript("OnEnter", function() paint(true) end)
-        hit:SetScript("OnLeave", function() paint(false) end)
-        hit:SetScript("OnClick", onClick)
-        self.chevron, self.hit = chevron, hit
+        self.chevron, self.hit = W.FoldChevron(self, title, onClick)
     end
     function f:SetFolded(on)
-        if self.chevron then self.chevron:SetRotation(on and math.pi / 2 or 0) end
+        if self.chevron then self.chevron:SetFolded(on) end
     end
     function f:Fit(width, right)
         self:SetWidth(width)

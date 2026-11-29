@@ -12,8 +12,8 @@
 -- apart or run together: "/ae rxp focus", "/ae rxpfocus", "/ae RXP-Focus" and "/ae focus" are
 -- the same command, and so are "/ae quality of life" and "/ae qualityoflife".
 --
--- What is not understood opens the window, on the page that was named if one was: a module's
--- card lists its main commands. Nothing is printed.
+-- What is not understood opens the window, on the page that was named if one was, with the
+-- useful commands on that module's card shown. Nothing is printed.
 --
 -- A module declares its commands (M:Command). A command is one of three kinds:
 --   { name, alias = { ... }, run = function() }                    does something
@@ -22,9 +22,10 @@
 --                                                                  "off" or one of its own words sets it
 --   { name, alias = { ... }, get = function() -> bool,             a switch of the module's own that
 --     set = function(on), on = { ... }, off = { ... } }            is not saved (a demo, a test mode)
--- With summary = "..." the command is listed on the module's card. With needs = "<feature id>"
--- it only exists while that feature runs. The tooltip of a feature's row shows the first
--- command declared for its switch. An action row shows the command its `command` names.
+-- With summary = "..." the command is listed on the module's card under USEFUL COMMANDS: for
+-- the few commands a player types or puts into a macro. With needs = "<feature id>" it only
+-- exists while that feature runs. The tooltip of a feature's row shows the first command
+-- declared for its switch. An action row shows the command its `command` names.
 --
 -- A module's commands work while the module runs.
 
@@ -249,7 +250,7 @@ function AE:Command(text)
         spec = Take(words, PageWords(page))
     end
     if spec and Run(spec, words) then return true end
-    self:Open(page)
+    self:Open(page, true)
     return false
 end
 
