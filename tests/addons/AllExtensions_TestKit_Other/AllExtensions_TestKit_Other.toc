@@ -5,7 +5,7 @@
 ## Version: 0.1
 ## LoadOnDemand: 1
 ## Dependencies: AllExtensions, Other
-## X-AllExtensions-API: 2
+## X-AllExtensions-API: 3
 ## X-AllExtensions-Integration: other
 ## X-AllExtensions-Module: kit
 ## X-AllExtensions-Addon: Other

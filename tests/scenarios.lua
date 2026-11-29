@@ -119,7 +119,7 @@ function Scenarios.fresh_install()
     check(S.loaded.AllExtensions_QoL, "Quality of Life was loaded on demand")
     check(type(AllExtensions.Module) == "function" and AllExtensions.modules == nil,
         "the global is the public side, not the core's own table")
-    eq(AllExtensions.api, 2, "it names its API version")
+    eq(AllExtensions.api, 3, "it names its API version")
     eq(AllExtensionsDB.modules.qol.source, "AllExtensions_QoL", "the folder a module runs from is remembered")
     check(AllExtensionsMinimapButton ~= nil and AllExtensionsMinimapButton:IsShown(), "minimap button is there")
     check(LibStub("LibDataBroker-1.1"):GetDataObjectByName("AllExtensions") ~= nil, "broker launcher is registered")
@@ -1503,6 +1503,7 @@ function Scenarios.declarations_are_checked()
         bad("an image width of 513", image({ width = 513 }))
         bad("an image height of 15", image({ height = 15 }))
         bad("an image height that is not whole", image({ height = 20.5 }))
+        bad("a break with a title", function() m:Break("Reset") end)
         m:Setting({ id = "size", kind = "choice", label = "Size", options = { "Small", "Large" }, default = "Small" })
         m:Setting({ id = "count", kind = "number", label = "Count", min = 1, max = 5, default = 3 })
     end
@@ -1521,6 +1522,7 @@ function Scenarios.declarations_are_checked()
             m:Setting({ id = "x", label = "X", kind = "number", min = 1, max = 2, default = 1, image = picture })
         end)
         bad("an image on an action, from API 1", function() m:Action({ label = "A", image = picture, run = function() end }) end)
+        bad("a break, from API 1", function() m:Break() end)
     end
     local AE = start({ Other = "2.0" })
     local n = 0
@@ -1528,7 +1530,7 @@ function Scenarios.declarations_are_checked()
         n = n + 1
         check(problem ~= "accepted", what .. " is refused")
     end
-    eq(n, 43, "every bad declaration was tried")
+    eq(n, 45, "every bad declaration was tried")
     for _, what in ipairs({ "a need of three parts", "a need in another integration with a bad id",
         "a need in another integration without a feature id" }) do
         has(problems[what], "which is no feature id and no '<integration id>/<feature id>'", what .. ": the error names both forms")
@@ -1541,6 +1543,8 @@ function Scenarios.declarations_are_checked()
         "an image on a setting, from API 1", "an image on an action, from API 1" }) do
         has(problems[what], "needs X-AllExtensions-API: 2", what .. ": the error names the API")
     end
+    has(problems["a break, from API 1"], "a break needs X-AllExtensions-API: 3", "a break from API 1")
+    has(problems["a break with a title"], "Break() takes no arguments", "a break with a title")
     has(problems["an action's command that is no text"], "'command' must be text", "a command that is no text")
     has(problems["an image that is no table"], "'image' must be a table", "an image that is no table")
     has(problems["an image with an unknown field"], "image has no field 'alpha'", "an image's unknown field is named")
@@ -1866,6 +1870,87 @@ function Scenarios.sections_off()
     check(list[2].box:GetAlpha() < 1, "the integration is off: its box is fainter")
     eq(list[1].box:GetAlpha(), 1, "the module's box is not")
     noErrors("sections off")
+end
+
+-- A break puts the rows after it into a box of their own, under the same heading. A master
+-- and what stands under it stay in one box.
+function Scenarios.blocks()
+    S.Install("AllExtensions_TestKit")
+    S.Install("AllExtensions_TestKit_Other")
+    TestKit = function(M)
+        M:Break() -- no row above it
+        M:Feature({ id = "parent", label = "Parent" })
+        M:Break()
+        M:Feature({ id = "kid", label = "Kid", needs = "parent" }) -- stands under Parent, above the break
+        M:Feature({ id = "quiet", base = true }) -- has no row
+        M:Break() -- the second break in a row
+        M:Feature({ id = "second", label = "Second" })
+        M:Note("About the second.")
+        M:Break()
+        M:Action({ label = "Choices", button = "Reset", run = function() end })
+        M:Break() -- no row after it
+    end
+    TestKitOther = function(I)
+        I:Feature({ id = "first", label = "First" })
+        I:Break()
+        I:Feature({ id = "last", label = "Last" })
+    end
+    local AE = start({ Other = "2.0" })
+    AE:Open("kit")
+    local function boxes()
+        local list = {}
+        for _, m in ipairs(window().pages.kit.marks) do
+            local names = {}
+            for i, p in ipairs(m.rows) do names[i] = p.frame.spec.label or p.frame.spec.text end
+            list[#list + 1] = { box = m.box, rows = table.concat(names, ", ") }
+        end
+        return list
+    end
+    local function rowsOf(list)
+        local texts = {}
+        for i, b in ipairs(list) do texts[i] = b.rows end
+        return table.concat(texts, " | ")
+    end
+    local function gap(list, i) return list[i].box:GetBottom() - list[i + 1].box:GetTop() end
+
+    local page = window().pages.kit
+    local list = boxes()
+    eq(rowsOf(list), "Parent, Kid | Second, About the second. | Choices | First | Last",
+        "a box for each block: a break with no row above or after it, or after another break, adds none")
+    local heads = 0
+    for _, f in ipairs({ page.scroll.child:GetChildren() }) do
+        if f.title and f:IsShown() then heads = heads + 1 end
+    end
+    eq(heads, 2, "a block has no heading")
+    eq(gap(list, 1), 8, "two blocks of the module's section are 8 apart")
+    eq(gap(list, 2), 8, "the next two as well")
+    eq(gap(list, 4), 8, "and so are an integration's")
+    check(gap(list, 3) > 8 + 8, "a section is farther from the one above it")
+    for i, b in ipairs(list) do
+        eq(b.box:GetLeft(), list[1].box:GetLeft(), "box " .. i .. " starts at the same place")
+        eq(b.box:GetWidth(), list[1].box:GetWidth(), "and is as wide")
+    end
+    checkHeadings(page, "a page with blocks")
+
+    -- folding and switching off work as for a section with one box
+    local height = list[1].box:GetHeight()
+    rowByLabel(page, "Parent").foldButton:Click()
+    list = boxes()
+    eq(rowsOf(list), "Parent | Second, About the second. | Choices | First | Last", "a folded master keeps its block")
+    check(list[1].box:GetHeight() < height, "which gets shorter")
+    eq(gap(list, 1), 8, "and the block under it follows")
+    for _, f in ipairs({ page.scroll.child:GetChildren() }) do
+        if f.hit then f.hit:Click() end
+    end
+    eq(rowsOf(boxes()), "Parent | Second, About the second. | Choices", "a folded section hides all its blocks")
+    for _, f in ipairs({ page.scroll.child:GetChildren() }) do
+        if f.hit then f.hit:Click() end
+    end
+    page.sections.other:Click()
+    list = boxes()
+    check(list[4].box:GetAlpha() < 1 and list[5].box:GetAlpha() < 1, "an integration that is off: both its blocks are fainter")
+    eq(list[3].box:GetAlpha(), 1, "the module's are not")
+    noErrors("blocks")
 end
 
 -- Folding: an integration's section and a master row hide and show their rows.

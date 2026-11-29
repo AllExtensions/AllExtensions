@@ -29,6 +29,7 @@ also holds for what module authors read (`docs/MODULES.md`).
 | **Missing quests** | Step quests to pick up now that are missing from your quest log. Quests the current steps already tell you to pick up stay off this list. |
 | **Unavailable quests** | Step quests you can't pick up now. An earlier quest in the chain comes first, you need a higher level, or a quest you completed locked this one out. |
 | **Row** | One entry in a panel, or one option on a page in the window. A "line" is a line of text. |
+| **Block** | A group of rows drawn together in one box under a section heading. A break starts another block. |
 | **Mark** | The RXP sign on a quest that a later step needs. |
 | **Loaded, Not loaded, Not installed** | An addon marked Loaded runs in this session. An addon marked Not loaded is installed but does not run. Not installed means the game can't find the addon's folder. On a catalog module, Not installed means the game can't find any of the folders that offer that module. |
 | **Addon missing** | The module or integration is installed. The game can't find the addon it needs. |

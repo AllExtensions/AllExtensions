@@ -15,6 +15,7 @@
 --   I.module              (integration) that same table
 --
 --   M:Feature(spec)  M:Setting(spec)  M:Action(spec)  M:Note(text)      what the window shows
+--   M:Break()             starts a new block of rows in the window
 --   M:Command(spec)  M:Quick(spec)                                      (module only)
 --   M:Job(name)           the functions of a shared job named in X-AllExtensions-Uses
 --   M:Fire(signal, ...)   tells the features that listen (f:Listen)
@@ -56,6 +57,14 @@ function Decl:Feature(spec) F.Declare(Declaring(self, "Feature"), spec) end
 function Decl:Setting(spec) F.DeclareSetting(Declaring(self, "Setting"), nil, spec) end
 function Decl:Action(spec) F.DeclareAction(Declaring(self, "Action"), nil, spec) end
 function Decl:Note(text) F.DeclareNote(Declaring(self, "Note"), text) end
+
+-- The rows declared after it stand in a block of their own. A block has no title.
+function Decl:Break(...)
+    local unit = Declaring(self, "Break")
+    if select("#", ...) > 0 then error("AllExtensions: Break() takes no arguments", 2) end
+    F.DeclareBreak(unit)
+end
+
 function Decl:Command(spec) AE.Commands.Declare(ModuleOnly(self, "Command"), spec) end
 
 -- What a right-click on the minimap button does while the module runs:

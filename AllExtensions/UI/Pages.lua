@@ -48,6 +48,7 @@ local SECTION_PAD, SECTION_RULE_END = 6, 12 -- room inside a section box, above 
 -- From a heading's frame to the box under it, and from a box to the next heading. The
 -- integration's switch hangs 1 below its heading's frame, so it stands 9 above the box.
 local HEAD_GAP_UNDER, HEAD_GAP_ABOVE = 10, 20
+local BLOCK_GAP = 8 -- between two boxes of one section (a module's break): less than around a heading
 local FOLD_W = 26 -- room at the right of a master row for its chevron
 
 -- Folded sections and masters, saved with the window's state: section key = the integration's
@@ -270,14 +271,16 @@ local function FillRows(scroll, groups, width, changed)
             local masterKey = spec.feature and nextSpec and (nextSpec.indent or 0) > (spec.indent or 0)
                 and (spec.feature.unit.path .. "/" .. spec.feature.id) or nil
             local row = NewRow(child, spec, width, changed, masterKey and fold(masterKey))
-            placed[#placed + 1] = { frame = row, before = 0, after = 0, row = true, foldKey = masterKey }
+            placed[#placed + 1] = { frame = row, before = 0, after = 0, row = true, foldKey = masterKey, newBlock = spec.newBlock }
             rows[#rows + 1] = row
         end
     end
 
     -- A section's rows stand in one box with a hairline between two rows; the heading stays
-    -- above it. A row that is folded away (its section, or a master above it) is hidden and
-    -- takes no room. marks: the boxes shown now, { box, rules, rows, top, bottom, dim }.
+    -- above it. Where the module declared a break, the rows after it stand in a box of their
+    -- own, a little below the one before. A row that is folded away (its section, or a master
+    -- above it) is hidden and takes no room. marks: the boxes shown now, { box, rules, rows,
+    -- top, bottom, dim }.
     local marks = {}
     local sectionBoxes = {}
     local function scanSections()
@@ -287,8 +290,9 @@ local function FillRows(scroll, groups, width, changed)
                 current = { head = p, rows = {} }
                 list[#list + 1] = current
             elseif p.frame:IsShown() then
-                if not current then
-                    current = { rows = {} }
+                local split = p.newBlock and current ~= nil and #current.rows > 0
+                if not current or split then
+                    current = { rows = {}, gap = split }
                     list[#list + 1] = current
                 end
                 current.rows[#current.rows + 1] = p
@@ -302,7 +306,7 @@ local function FillRows(scroll, groups, width, changed)
     local function sectionPads(list)
         local above, below = {}, {}
         for _, section in ipairs(list) do
-            above[section.rows[1]] = SECTION_PAD
+            above[section.rows[1]] = SECTION_PAD + (section.gap and BLOCK_GAP or 0)
             below[section.rows[#section.rows]] = SECTION_PAD
         end
         return above, below
@@ -780,15 +784,25 @@ local function UnitRows(unit)
         for _, child in ipairs(children[feat] or {}) do add(child, inner) end
     end
 
+    -- A break starts a new block at the next row that is drawn after it. It does nothing with
+    -- no row above it or none after it, so a block is never empty.
+    local broken = false
     for _, row in ipairs(unit.rows) do
+        local n = #rows
         if row.kind == "feature" then
             if top[row.feature] then add(row.feature, 0) end
         elseif row.kind == "setting" then
             settingRow(row.setting, 0, active)
         elseif row.kind == "action" then
             actionRow(row.action, 0, active)
+        elseif row.kind == "break" then
+            broken = n > 0
         else
             rows[#rows + 1] = { kind = "note", text = row.text }
+        end
+        if broken and #rows > n then
+            rows[n + 1].newBlock = true
+            broken = false
         end
     end
     return rows

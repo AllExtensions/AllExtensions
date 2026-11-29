@@ -343,10 +343,15 @@ function F.Path(addon, file)
     return "Interface\\AddOns\\" .. addon .. "\\" .. tostring(file or "")
 end
 
+-- The API version the folder that declares now was written for.
+local function Api(unit)
+    return unit.loading and unit.loading.api or AE.API_VERSION
+end
+
 -- allowed: field name -> the API version that brought it.
 local function Fields(unit, what, spec, allowed)
     if type(spec) ~= "table" then Fail(unit, what .. " is declared with a table") end
-    local api = unit.loading and unit.loading.api or AE.API_VERSION
+    local api = Api(unit)
     for key in pairs(spec) do
         if not allowed[key] then Fail(unit, what .. ": unknown field '" .. tostring(key) .. "'") end
         if allowed[key] > api then
@@ -501,6 +506,13 @@ function F.DeclareNote(unit, text)
     unit.rows[#unit.rows + 1] = { kind = "note", text = text }
 end
 
+-- A break between two rows of the module or integration itself: the window draws the rows
+-- after it in a box of their own.
+function F.DeclareBreak(unit)
+    if Api(unit) < 3 then Fail(unit, "a break needs X-AllExtensions-API: 3") end
+    unit.rows[#unit.rows + 1] = { kind = "break" }
+end
+
 local FEATURE = {
     id = 1, label = 1, desc = 1, tip = 1, default = 1, perCharacter = 1, base = 1, needs = 1, conflicts = 1,
     settings = 1, actions = 1, notes = 1, start = 1, on = 1, off = 1, image = 2,
@@ -545,7 +557,7 @@ function F.Declare(unit, spec)
             if unit.kind == "integration" and integrationId == unit.id then
                 Fail(unit, what .. " needs '" .. other .. "': an integration names its own features by the plain feature id")
             end
-            if (unit.loading and unit.loading.api or AE.API_VERSION) < 2 then
+            if Api(unit) < 2 then
                 Fail(unit, what .. ": a need in another integration needs X-AllExtensions-API: 2")
             end
             feat.needsLater[#feat.needsLater + 1] = { integration = integrationId, feature = featureId }

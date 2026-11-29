@@ -24,7 +24,7 @@
 local ADDON, AE = ...
 
 AE.name = ADDON
-AE.API_VERSION = 2 -- what "## X-AllExtensions-API:" in a module's TOC is compared with
+AE.API_VERSION = 3 -- what "## X-AllExtensions-API:" in a module's TOC is compared with
 AE.loggedIn = false
 
 ---------------------------------------------------------------------------------------------

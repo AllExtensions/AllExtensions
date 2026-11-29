@@ -64,7 +64,7 @@ Example.lua
 | --- | --- | --- |
 | `LoadOnDemand: 1` | yes | AllExtensions asks the game to load the folder when the module or integration can run. A folder without this line is refused. |
 | `Dependencies` | yes | `AllExtensions`, then the module's own addon if it has one. |
-| `X-AllExtensions-API` | yes | The API the folder was written for is `1` or `2`. API 2 adds `command` on an action, `image` on a feature, setting, or action, and a `needs` entry that names a feature of another integration. Set this TOC field to `2` if the folder uses any of these. A module for a newer API than the installed AllExtensions is listed as "Needs update" and not loaded. |
+| `X-AllExtensions-API` | yes | Use `1`, `2`, or `3`. Choose the lowest version that supports everything the folder uses. API 2 adds `command` on an action, `image` on a feature, setting, or action, and a `needs` entry naming a feature of another integration. API 3 adds `M:Break()` and `I:Break()`. An older core lists a folder that needs a newer API as "Needs update" and skips loading it. |
 | `X-AllExtensions-Module` | yes | The module's id: lowercase letters, digits and hyphens, starting with a letter. Saved settings and `/ae <id>` use it. `settings`, `options`, `config`, `minimap`, `reset`, `browse` and `sidebar` are taken. |
 | `X-AllExtensions-Name` | no | The module's name throughout AllExtensions. The `/ae` command also accepts this name. If omitted, AllExtensions uses `Title` from the module's TOC. |
 | `X-AllExtensions-Addon` | no | The folder name of the module's own addon. The module is loaded once that addon is loaded. |
@@ -111,6 +111,7 @@ same object. Everything is declared while the files load. Nothing can be declare
 | `M:Setting(spec)` | Declares a setting of the module itself. Read it as `M.settings.<id>`. |
 | `M:Action(spec)` | Declares an action, a row with a button. |
 | `M:Note(text)` | A paragraph in the window. |
+| `M:Break()` | API 3. Starts a new block of rows. See [Blocks](#blocks). |
 | `M:Command(spec)` | Declares a command, typed as `/ae <id> <name>`. Modules only. |
 | `M:Quick(spec)` | What a right-click on the minimap button does while the module runs: `{ hint, run }`. Modules only. |
 | `M:Job(name)` | The functions of a shared job. The job must be in `X-AllExtensions-Uses`. |
@@ -259,6 +260,24 @@ M:Action({ label = "Level note", button = "Show", command = "note", run = functi
   integration.
 - A feature's actions are indented under its switch. They stay visible and are grayed out
   while the feature is off.
+
+## Blocks
+
+```lua
+M:Feature({ id = "level-note", label = "Show a note when you gain a level" })
+M:Break()
+M:Action({ label = "Level note", button = "Show", run = function() Show(UnitLevel("player")) end })
+```
+
+By default, a section shows its rows in one block. In API 3, call `M:Break()` between
+top-level rows as the module loads. In an integration, use `I:Break()`. The next top-level row
+starts a new block under the same heading.
+
+- A block has no title. The call takes no arguments.
+- A switch and the rows indented under it stay in the same block.
+- Leading and trailing breaks do nothing. Consecutive breaks count as one.
+- Use a break when the next rows cover a different topic. A short section usually needs no
+  break.
 
 ## Commands
 
