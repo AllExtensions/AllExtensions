@@ -3215,13 +3215,16 @@ function Scenarios.rxp_missing_same_step()
     check(not (panel and panel:IsShown()), "no missing quests when the step picks up and turns in 583"
         .. (panel and panel:IsShown() and (" (" .. tostring(panel.tab.text:GetText()) .. ")") or ""))
 
-    -- Control: a step that only turns in 583, without picking it up, still lists both.
+    -- Control: a step that only turns in 583, without picking it up, lists all three: 583 as
+    -- missing, and the two that wait for it as unavailable.
     table.remove(step.elements, 1)
     S.Fire("QUEST_REMOVED", 1)
     S.Advance(5)
     panel = _G.AllExtensionsRXPMissing
-    check(panel and panel:IsShown(), "missing quests shown when 583 is neither in the log nor picked up here")
-    eq(panel and panel.tab.text:GetText(), "Missing quests (3)", "583 itself and both follow-ups")
+    check(panel and panel:IsShown(), "missing quest shown when 583 is neither in the log nor picked up here")
+    eq(panel and panel.tab.text:GetText(), "Missing quest", "583 itself: you can pick it up now")
+    local waiting = _G.AllExtensionsRXPUnavailable
+    eq(waiting and waiting:IsShown() and waiting.tab.text:GetText(), "Unavailable quests (2)", "both follow-ups wait for 583")
     noErrors("missing quests, same step")
 end
 
@@ -3241,13 +3244,14 @@ function Scenarios.rxp_unavailable_level()
     eq(panel and panel.tab.text:GetText(), "Unavailable quest", "one row")
     local text = panel and panel.rows[1].text:GetText() or ""
     has(text, "Nothing But the Truth", "the row names the quest")
-    has(text, "needs level 37", "and the level it needs")
+    has(text, "Needs level 37", "and the level it needs")
+    check(not text:find("Pick up", 1, true), "and no action: there is nothing to do until then")
 
     --@do-not-package@
     -- The demo shows the same row (the guide has no 3-quest chain for its other row).
     SlashCmdList.ALLEXTENSIONS("rxp demo on")
     eq(panel.tab.text:GetText(), "Unavailable quest - demo", "/ae rxp demo shows the level row")
-    has(panel.rows[1].text:GetText() or "", "needs level 37", "with the level it needs")
+    has(panel.rows[1].text:GetText() or "", "Needs level 37", "with the level it needs")
     check(not missing:IsShown(), "and nothing in Missing quests")
     SlashCmdList.ALLEXTENSIONS("rxp demo off")
     eq(panel.tab.text:GetText(), "Unavailable quest", "demo off: the real row again")
@@ -3306,11 +3310,179 @@ function Scenarios.rxp_demo_level_next_guide()
     eq(panel and panel.tab.text:GetText(), "Unavailable quest - demo", "the demo shows a level row")
     local text = panel and panel.rows[1].text:GetText() or ""
     has(text, "Quest of the Next Guide", "from the next guide")
-    has(text, "needs level 38", "with the level it needs")
+    has(text, "Needs level 38", "with the level it needs")
     SlashCmdList.ALLEXTENSIONS("rxp demo off")
     noErrors("demo level row from the next guide")
 end
 --@end-do-not-package@
+
+-- A shown row of a guide panel whose text has `part`, and that text.
+local function panelRow(panel, part)
+    for _, row in ipairs(panel.rows) do
+        local text = row.entry and row.text:GetText() or ""
+        if text:find(part, 1, true) then return row, text end
+    end
+    error("no panel row with " .. part, 2)
+end
+
+-- Unavailable quests: quests you can't pick up yet for another reason than your own level. An
+-- earlier chain quest comes first (the row names it and where to pick it up), that chain quest
+-- needs a level, or another quest locked the quest out. The quest IDs are made up.
+function Scenarios.rxp_unavailable_chain()
+    fakeRXP()
+    fakeQuestie({
+        [9301] = { name = "First Link", startedBy = { { 234 } }, xp = 10 },
+        [9302] = { name = "Second Link", preQuestSingle = { 9301 }, startedBy = { { 234 } }, xp = 20 },
+        [9303] = { name = "Third Link", preQuestSingle = { 9302 } },
+        [9304] = { name = "Last Link", preQuestSingle = { 9303 }, xp = 40 },
+        [9309] = { name = "Before Either Way", xp = 15 },
+        [9310] = { name = "Either Way", preQuestSingle = { 9309 }, exclusiveTo = { 9311 }, xp = 25 },
+        [9311] = { name = "The Other Way" },
+        [9321] = { name = "Too Early", requiredLevel = 40 },
+        [9322] = { name = "After Too Early", preQuestSingle = { 9321 } },
+        [9330] = { name = "Right Here", startedBy = { { 234 } } },
+    }, { [234] = { name = "Gryan Stoutmantle", friendlyToFaction = "AH", spawns = { [40] = { { 56.3, 47.5 } } } } })
+    C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 9301 or id == 9309 or id == 9311 end
+    RXP.RXPFrame.activeSteps = { { elements = {
+        { tag = "turnin", questId = 9304 }, { tag = "turnin", questId = 9310 }, { tag = "turnin", questId = 9322 },
+    } } }
+    RXP.currentGuide.steps = RXP.RXPFrame.activeSteps
+    S.level = 36
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(30)
+    local missing, panel = _G.AllExtensionsRXPMissing, _G.AllExtensionsRXPUnavailable
+    check(not (missing and missing:IsShown()), "nothing in Missing quests: none of them can be picked up now")
+    eq(panel and panel:IsShown() and panel.tab.text:GetText(), "Unavailable quests (3)", "all three are unavailable")
+
+    local row, text = panelRow(panel, "Last Link")
+    has(text, "2 quests behind", "a chain row says how many quests come first")
+    has(text, "\nPick up: Second Link - ", "and the line under it names the chain quest to pick up")
+    has(text, "Gryan Stoutmantle", "and where")
+    local tip = hover(row)
+    has(tip, "Last Link | 40 XP", "its tooltip starts with the quest and its XP")
+    has(tip, "\nLast quest in the chain\n", "says that the chain ends with it")
+    has(tip, "\nChain: 10 / 70+ XP | 60+ XP available\n", "and sums the chain's XP: done, all, still to do;"
+        .. " a plus where a quest has no XP")
+    has(tip, "\nClick: route to it\nRight-click: open quest details", "its mouse hints")
+    check(not tip:find("Circle", 1, true), "which leave the circle to the circle's own tooltip")
+    check(not tip:find("Lose", 1, true), "and nothing counts a loss")
+
+    row, text = panelRow(panel, "After Too Early")
+    has(text, "1 quest behind", "a chain whose first quest needs a level")
+    has(text, "Needs level 40|r for Too Early", "names the level and that quest")
+    has(hover(row), "\nChain:\n", "a chain without any XP has a plain title")
+
+    row, text = panelRow(panel, "Either Way")
+    has(text, "can't pick up", "a quest another quest locked out is unavailable too")
+    has(text, "The Other Way", "and its row names that quest")
+    tip = hover(row)
+    has(tip, "\nChain: 15 / 15 XP | 0 XP available\n", "its XP is not counted as available")
+    has(tip, "can't pick up|r | \n", "and its line in the chain shows none")
+
+    --@do-not-package@
+    -- The demo has a row for each panel: a quest with nothing before it, and a chain.
+    RXP.currentGuide.steps = { { elements = {
+        { tag = "accept", questId = 9330 }, { tag = "turnin", questId = 9304 },
+    } } }
+    SlashCmdList.ALLEXTENSIONS("rxp demo on")
+    eq(missing.tab.text:GetText(), "Missing quest - demo", "/ae rxp demo shows a missing row")
+    row, text = panelRow(missing, "Right Here")
+    has(text, "\nPick up: ", "with where to pick it up")
+    eq(panel.tab.text:GetText(), "Unavailable quest - demo", "and a chain row in Unavailable quests")
+    has(select(2, panelRow(panel, "Last Link")), "3 quests behind", "as if the chain was never started")
+    SlashCmdList.ALLEXTENSIONS("rxp demo off")
+    eq(panel.tab.text:GetText(), "Unavailable quests (3)", "demo off: the real rows again")
+    --@end-do-not-package@
+    noErrors("unavailable quests, chain")
+end
+
+-- Missing quests: the note under the title of a row's tooltip, for a quest no later step needs.
+-- It says where the quest stands in its chain: in none, at its end, or before quests the
+-- guide leaves out. A quest a later step builds on has a section instead of a note. Without
+-- quest data there is no note: a later step's quest may come after this one unseen.
+-- The quest IDs are made up.
+function Scenarios.rxp_missing_tooltip_note()
+    fakeRXP()
+    local step = { elements = {
+        { tag = "turnin", questId = 9340 }, { tag = "turnin", questId = 9341 }, { tag = "turnin", questId = 9343 },
+        { tag = "turnin", questId = 9346 },
+    } }
+    RXP.RXPFrame.activeSteps = { step }
+    RXP.currentGuide.steps = { step, { elements = { { tag = "accept", questId = 9344 } } } }
+    C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 9345 end
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(8)
+    local panel = _G.AllExtensionsRXPMissing
+    eq(panel and panel:IsShown() and panel.tab.text:GetText(), "Missing quests (4)", "four quests to pick up")
+    local function tipOf(id)
+        for _, row in ipairs(panel.rows) do
+            if row.entry and row.entry.id == id then return hover(row) end
+        end
+        error("no panel row for quest " .. id, 2)
+    end
+    local NONE, LAST, OPEN = "\nNot part of a chain\n", "\nLast quest in the chain\n", "\nNo later steps continue the chain\n"
+    local function noNote(tip)
+        return not (tip:find(NONE, 1, true) or tip:find(LAST, 1, true) or tip:find(OPEN, 1, true))
+    end
+    check(noNote(tipOf(9343)), "without quest data: no note, a later step's quest may come after this one")
+
+    fakeQuestie({
+        [9340] = { name = "On Its Own", startedBy = { { 234 } } },
+        [9341] = { name = "Has More", startedBy = { { 234 } } },
+        [9342] = { name = "The Rest", preQuestSingle = { 9341 } },
+        [9343] = { name = "Goes On", startedBy = { { 234 } } },
+        [9344] = { name = "Next Part", preQuestSingle = { 9343 } },
+        [9345] = { name = "Done Before" },
+        [9346] = { name = "Tail End", preQuestSingle = { 9345 }, startedBy = { { 234 } } },
+    }, { [234] = { name = "Gryan Stoutmantle", friendlyToFaction = "AH", spawns = { [40] = { { 56.3, 47.5 } } } } })
+    -- The quest data is there, the quests after each quest are not read yet.
+    check(noNote(tipOf(9340)), "nothing known before or after the quest yet: no note")
+    has(tipOf(9346), "Tail End | " .. OPEN, "a quest before it is known: the guide goes no further with the chain")
+
+    S.Advance(30) -- the quests after each quest are read
+    local tip = tipOf(9340)
+    has(tip, "On Its Own | " .. NONE, "a quest with nothing before or after it is in no chain")
+    check(not tip:find("Chain:", 1, true), "and its tooltip has no chain section")
+
+    tip = tipOf(9346)
+    has(tip, "Tail End | " .. LAST, "a quest with quests before it and none after it ends its chain")
+    has(tip, "\nChain:\n", "and the chain section follows")
+
+    has(tipOf(9341), "Has More | " .. OPEN, "a quest with a quest after it that no step uses")
+
+    tip = tipOf(9343)
+    has(tip, "\nNeeded later:\n", "a quest a later step builds on has a section for it")
+    has(tip, "Next Part", "with the later quest")
+    has(tip, "Steps: 2", "and its step")
+    check(noNote(tip), "and no note")
+    noErrors("missing quests, tooltip note")
+end
+
+-- Quests not needed: the row's tooltip shows the quest's chain with its XP and the mouse hints.
+function Scenarios.rxp_unneeded_tooltip()
+    fakeRXP()
+    RXP.currentGuide.steps = { { elements = {} }, { elements = { { tag = "accept", questId = 60 } } } }
+    RXP.guides, RXP.FetchGuide, RXP.IsGuideActive = {}, function() end, function() return true end
+    fakeQuestie({
+        [9399] = { name = "Old Errand", xp = 500 },
+        [9400] = { name = "Older Errand", preQuestSingle = { 9399 }, xp = 600 },
+        [9401] = { name = "Oldest Errand", preQuestSingle = { 9400 }, xp = 700 },
+    })
+    C_QuestLog.IsQuestFlaggedCompleted = function(id) return id == 9399 end
+    S.quests = { { questID = 9400, title = "Older Errand" } }
+    start({ RXPGuides = "v4.11.40" })
+    S.Advance(60) -- the guides ahead are read, and the quests after each quest
+    local panel = _G.AllExtensionsRXPUnneeded
+    eq(panel and panel:IsShown() and panel.tab.text:GetText(), "Quest not needed", "a quest no step needs is listed")
+    local tip = hover(panel.rows[1])
+    has(tip, "Older Errand | 600 XP\nNot in this guide\n", "its tooltip starts with the quest and why it is listed")
+    has(tip, "\nChain: 500 / 1,800 XP | 1,300 XP available\n", "and sums the chain's XP: done, all, still to do")
+    has(tip, "Oldest Errand | 700 XP", "the chain lists the quest after it")
+    has(tip, "\nClick: abandon (asks first)\nRight-click: open quest details", "its mouse hints")
+    check(not tip:find("Circle", 1, true), "which leave the circle to the circle's own tooltip")
+    check(not tip:find("Lose", 1, true), "and nothing counts a loss")
+    noErrors("quests not needed, tooltip")
+end
 
 -- Missing quests: an auction house step (#ah) buys an item for a quest you pick up later.
 -- 37-38 Swamp of Sorrows: buy a Moonsteel Broadsword (3853) for Jarl Needs a Blade (1203),
@@ -3381,7 +3553,10 @@ function Scenarios.rxp_route_from_panel()
     S.Advance(30)
     local panel = _G.AllExtensionsRXPMissing
     check(panel and panel:IsShown(), "the quest the step turns in is missing")
-    has(panel.rows[1].text:GetText() or "", "Gryan Stoutmantle", "the row says where to pick it up")
+    local text = panel.rows[1].text:GetText() or ""
+    eq(text:match("^[^\n]*"), "Far Away", "the row's first line is the quest alone")
+    has(text, "\nPick up: ", "the line under it is the action")
+    has(text, "Gryan Stoutmantle", "and says where to pick it up")
     panel.rows[1]:Click("LeftButton")
     eq(pin.at and pin.at.map, 1436, "a click routes there, here with the game's map pin")
     check(panel.action:IsShown(), "and the panel offers to stop the route")
@@ -3503,7 +3678,7 @@ function Scenarios.rxp_almanac()
     S.Advance(60)
     local shared = AE.modules.rxp.shared
     check(shared.Chain ~= nil, "it offers the module a way to open chains")
-    has(shared.Chain.hint, "Almanac", "and names itself in the hint")
+    eq(shared.Chain.hint, "Middle-click: open in Almanac", "with the mouse hint for the rows' tooltips")
 
     local asked, clicked = {}, nil
     SlashCmdList.ALMANAC = function(text) asked[#asked + 1] = text end

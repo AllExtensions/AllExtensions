@@ -798,6 +798,17 @@ end
 function GetTime() return stub.now end
 function time() return stub.clock end
 function GetMoney() return stub.money end
+-- As the game's: a whole number below 1000 comes back as the number itself, not as a string.
+function BreakUpLargeNumbers(value)
+    num(value, "BreakUpLargeNumbers")
+    if value < 1000 then return value end
+    local text = tostring(math.floor(value))
+    while true do
+        local grouped, found = text:gsub("^(%d+)(%d%d%d)", "%1,%2")
+        text = grouped
+        if found == 0 then return text end
+    end
+end
 function GetCursorPosition() return stub.cursorX or 500, stub.cursorY or 400 end
 function InCombatLockdown() return stub.combat or false end
 function IsAltKeyDown() return stub.keys.ALT or false end
