@@ -2219,6 +2219,165 @@ function Scenarios.commands()
     has(S.errors[1], "/ae boom", "named after the command")
 end
 
+-- The button beside a useful command: it creates a macro of the command, and once there is
+-- one it puts that macro on the cursor.
+function Scenarios.command_macros()
+    local CREATE, PICK_UP = "Create macro", "Macro"
+    S.Install("AllExtensions_TestKit")
+    TestKit = function(M)
+        M:Command({ name = "ping", summary = "Say hello", run = function() end })
+        M:Command({ name = "a command with a long name", summary = "Go far", run = function() end })
+        M:Command({ name = "quiet", run = function() end })
+        M:Command({ name = "привет мир", summary = "Greet", run = function() end })
+    end
+    local AE = start()
+    AE:Open("kit")
+    local page = window().pages.kit
+    local card = page.card
+    eq(#card.macros, 3, "each listed command has a button")
+    local ping, long = card.macros[1], card.macros[2]
+    local function word(button) return button.label:GetText() end
+    local function lastError() return UIErrorsFrame.messages[#UIErrorsFrame.messages] end
+    -- The player's macros changed outside the window: the game tells with this event.
+    local function macrosChanged() S.Fire("UPDATE_MACROS") end
+    local function inside(button, what)
+        local text = button:GetParent():GetRegions()
+        check(text:GetRight() <= button:GetLeft(), what .. ": the button stands right of the command")
+        check(button:GetRight() <= card:GetLeft() + card.width - AE.Pages.PAD + 0.5, what .. ": inside the card")
+    end
+    check(not ping:IsVisible(), "hidden while the list is folded")
+    page.commands.hit:Click()
+    check(ping:IsVisible() and long:IsVisible(), "and shown with it")
+    eq((ping:GetParent():GetRegions()):GetText(), "/ae kit ping", "the button stands on its command's line")
+    local settings = openPage("settings")
+    has(textsIn(settings.card), "/ae minimap", "the Settings card lists commands")
+    eq(settings.card.macros, nil, "without buttons")
+    openPage("kit")
+
+    -- no macro yet: the button creates one and leaves the cursor alone
+    eq(word(ping), CREATE, "without a macro the button offers to create one")
+    inside(ping, "create")
+    has(hover(ping), "Save this command", "its tooltip says so")
+    ping:GetScript("OnDragStart")(ping)
+    eq(GetNumMacros(), 0, "a drag creates nothing")
+    hover(ping)
+    GameTooltip:SetOwner(ping, "ANCHOR_RIGHT")
+    ping:Click()
+    local account, character = GetNumMacros()
+    eq(account, 1, "a click makes the macro")
+    eq(character, 0, "in the account's list")
+    local name, icon, body = GetMacroInfo(1)
+    eq(name, "kit ping", "named after the command")
+    eq(body, "/ae kit ping", "with the command as its text")
+    eq(icon, 134400, "and the game's question mark as its icon")
+    eq(S.cursor, nil, "nothing is on the cursor")
+    eq(word(ping), PICK_UP, "the button now offers the macro")
+    has(GameTooltip:Lines(), "Add to an action bar", "and a tooltip that was open follows")
+    GameTooltip:Hide()
+    inside(ping, "pick up")
+    eq(word(long), CREATE, "the other command's button is as it was")
+
+    -- the macro is there: a click or a drag puts it on the cursor, under any name
+    has(hover(ping), "Add to an action bar", "its tooltip says what it is for")
+    ping:Click()
+    eq(GetNumMacros(), 1, "a second click makes no second macro")
+    eq(S.cursor, S.macros.account[1], "and puts the macro on the cursor")
+    S.cursor = nil
+    S.macros.account[1].name = "Hello"
+    ping:GetScript("OnDragStart")(ping)
+    eq(S.cursor, S.macros.account[1], "a drag does the same, whatever the macro's name")
+
+    -- the macro is deleted in the game's Macros window: back to the first state
+    S.cursor = nil
+    S.macros.account = {}
+    macrosChanged()
+    eq(word(ping), CREATE, "without its macro the button offers to create one again")
+
+    -- a macro of the player's own with the command, in the character's list
+    S.macros.character[1] = { name = "Mine", icon = 1, body = "/ae kit ping\n" }
+    macrosChanged()
+    eq(word(ping), PICK_UP, "the player's own macro of the command counts")
+    ping:Click()
+    eq(S.cursor, S.macros.character[1], "and is the one picked up")
+    eq(GetNumMacros(), 0, "none is made")
+    S.cursor = nil
+    S.macros.character = {}
+    macrosChanged()
+
+    -- a long name is cut, and the list is in name order
+    CreateMacro("aaa", 1, "/dance")
+    CreateMacro("zzz", 1, "/dance")
+    long:Click()
+    eq(GetNumMacros(), 3, "a macro for the second command")
+    eq(S.macros.account[2].name, "kit a command wi", "its name holds 16 letters")
+    eq(S.macros.account[2].body, "/ae kit a command with a long name", "its text is the whole command")
+    long:Click()
+    eq(S.cursor, S.macros.account[2], "picked up where the game sorted it")
+    inside(long, "a long command")
+
+    -- combat: nothing is made or picked up
+    S.cursor = nil
+    S.combat = true
+    ping:Click()
+    eq(GetNumMacros(), 3, "in combat no macro is made")
+    eq(lastError(), "Can't create macros in combat.", "the player is told why")
+    long:Click()
+    eq(S.cursor, nil, "and none picked up")
+    eq(lastError(), "Can't pick up macros in combat.", "the player is told why")
+    S.combat = false
+
+    -- the account's list is full: the character's list
+    S.macros.account = {}
+    for i = 1, Constants.MacroConsts.MAX_ACCOUNT_MACROS do
+        S.macros.account[i] = { name = "m" .. i, icon = 1, body = "/dance" }
+    end
+    macrosChanged()
+    ping:Click()
+    account, character = GetNumMacros()
+    eq(account, 120, "a full account list stays as it is")
+    eq(character, 1, "the macro goes to the character's list")
+    eq(word(ping), PICK_UP, "and the button offers it")
+
+    -- both lists are full
+    S.macros.character = {}
+    for i = 1, Constants.MacroConsts.MAX_CHARACTER_MACROS do
+        S.macros.character[i] = { name = "c" .. i, icon = 1, body = "/dance" }
+    end
+    macrosChanged()
+    local told = #UIErrorsFrame.messages
+    ping:Click()
+    eq(#UIErrorsFrame.messages, told + 1, "with both lists full: one message")
+    eq(lastError(), "Both macro lists are full.", "says why")
+    S.macros.character[3].body = " /ae kit ping "
+    macrosChanged()
+    ping:Click()
+    eq(S.cursor, S.macros.character[3], "full lists still give a macro that is there")
+    eq(#UIErrorsFrame.messages, told + 1, "without a message")
+    noErrors("macros")
+
+    -- the game refuses: an error for the error handler, a message for the player
+    S.cursor = nil
+    S.macros.account, S.macros.character = {}, {}
+    macrosChanged()
+    local create, pickUp = CreateMacro, PickupMacro
+    CreateMacro = function() error("no") end
+    ping:Click()
+    CreateMacro = create
+    eq(lastError(), "Can't create the macro.", "a refusal to create is told")
+    eq(#S.errors, 1, "and its error goes to the error handler")
+    ping:Click()
+    PickupMacro = function() error("no") end
+    ping:Click()
+    PickupMacro = pickUp
+    eq(lastError(), "Can't pick up the macro.", "a refusal to pick up is told")
+    eq(#S.errors, 2, "and its error goes to the error handler")
+
+    -- a name in another alphabet is cut between letters
+    eq(AE.modules.kit.commandList[1].macro, "kit ping", "a short name is the command without /ae")
+    eq(AE.modules.kit.commandList[3].macro, "kit привет", "a name of 16 bytes at most, no letter cut in two")
+    eq(#AE.modules.kit.commandList[3].macro, 16, "that is 16 bytes")
+end
+
 -- An action names a command of its module; the command may be declared after it.
 function Scenarios.action_commands()
     S.Install("AllExtensions_TestKit")

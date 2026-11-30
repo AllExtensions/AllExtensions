@@ -295,9 +295,13 @@ A command has a `name`, optional other names in `alias`, and one of:
   applies it. The module decides where to keep the state.
 
 A `summary` lists the command under USEFUL COMMANDS on the module's card. Choose commands
-players are likely to type or put in a macro. The list starts folded. The window remembers
-whether it is open for each module across characters. A command with `needs` runs only while
-that feature runs. A module's commands work while the module runs.
+players are likely to type or put in a macro. Each listed command has a button. It reads
+Macro while the player has a macro containing only that command. Otherwise, it reads Create
+macro. The macro's text is the command as listed, `/ae <module id> <name>`, with no `on` or
+`off` after the name. A new macro's name is `<module id> <name>`, cut to 16 characters. The
+list starts folded. The window remembers whether it is open for each module across
+characters. A command with `needs` runs only while that feature runs. A module's commands
+work while the module runs.
 
 The tooltip for a feature's switch shows the first command declared for that switch on a line
 of its own, with no field to add. For an action's button, the row's tooltip shows the command

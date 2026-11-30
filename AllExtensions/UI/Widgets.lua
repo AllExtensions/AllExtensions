@@ -184,15 +184,16 @@ end
 -- Buttons
 ---------------------------------------------------------------------------------------------
 
--- Text button. w = nil: as wide as its text. b:SetLabel(text), b:SetLook(enabled).
-function W.Button(parent, text, w, h)
+-- Text button. w = nil: as wide as its text. b:SetLabel(text), b:SetLook(enabled). size: the
+-- size of its text, for a small button inside a list; 12 if nil.
+function W.Button(parent, text, w, h, size)
     local b = CreateFrame("Button", nil, parent)
     h = h or 22
     local fill = W.Shape(b, b, Tex("fill4"), { layer = "BACKGROUND", color = C.button })
     local ring = W.Shape(b, b, Tex("ring4"), { layer = "BORDER", hollow = true, color = C.lineSoft })
     local hover = W.Shape(b, b, Tex("fill4"), { layer = "HIGHLIGHT", color = { 1, 0.80, 0.45, 0.10 } })
     hover:SetBlendMode("ADD")
-    local label = W.Text(b, "GameFontNormal", 12, C.goldSoft)
+    local label = W.Text(b, "GameFontNormal", size or 12, C.goldSoft)
     label:SetJustifyH("CENTER")
     label:SetPoint("CENTER", 0, 0)
     b.label = label
@@ -200,7 +201,7 @@ function W.Button(parent, text, w, h)
     local fixed = w
     function b:SetLabel(str)
         label:SetText(str or "")
-        local need = math.ceil((label:GetStringWidth() or 0) + 22)
+        local need = math.ceil((label:GetStringWidth() or 0) + (size and 14 or 22))
         self:SetSize(fixed and math.max(fixed, need) or need, h)
     end
     function b:SetLook(enabled)

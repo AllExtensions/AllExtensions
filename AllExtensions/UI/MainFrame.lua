@@ -96,6 +96,12 @@ screen:SetScript("OnEvent", function()
     AE:RefreshUI()
 end)
 
+-- A macro made, changed or deleted, here or in the game's Macros window: the buttons beside
+-- the commands on a card follow.
+local macros = CreateFrame("Frame")
+pcall(macros.RegisterEvent, macros, "UPDATE_MACROS")
+macros:SetScript("OnEvent", function() AE:RefreshUI() end)
+
 ---------------------------------------------------------------------------------------------
 -- Pages
 ---------------------------------------------------------------------------------------------

@@ -23,7 +23,8 @@
 --   { name, alias = { ... }, get = function() -> bool,             a switch of the module's own that
 --     set = function(on), on = { ... }, off = { ... } }            is not saved (a demo, a test mode)
 -- With summary = "..." the command is listed on the module's card under USEFUL COMMANDS: for
--- the few commands a player types or puts into a macro. With needs = "<feature id>" it only
+-- the few commands a player types or puts into a macro. Each has a button there that makes
+-- the macro and then picks it up. With needs = "<feature id>" it only
 -- exists while that feature runs. The tooltip of a feature's row shows the first command
 -- declared for its switch. An action row shows the command its `command` names.
 --
@@ -160,7 +161,14 @@ function Commands.Declare(module, given)
     Index(module.commandIndex, spec)
     if given.summary ~= nil then
         if type(given.summary) ~= "string" then fail("'summary' must be text") end
-        module.commandList[#module.commandList + 1] = { spec.text, given.summary }
+        -- macro: the name of the macro the card's button makes of it. The game's limit for a
+        -- name is 16; a letter of several bytes is not cut in two.
+        local name = ""
+        for letter in (module.id .. " " .. spec.name):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            if #name + #letter > 16 then break end
+            name = name .. letter
+        end
+        module.commandList[#module.commandList + 1] = { spec.text, given.summary, macro = name }
     end
     if feat then feat.command = feat.command or spec end
 end
@@ -191,6 +199,91 @@ function Commands.RunFor(module, text)
     local words = Words(text)
     local spec = Take(words, module.commandIndex)
     return spec ~= nil and Run(spec, words)
+end
+
+---------------------------------------------------------------------------------------------
+-- A macro of a command
+---------------------------------------------------------------------------------------------
+
+-- The button beside a command on a card works in two steps. While the player has no macro
+-- of the command it creates one (Commands.CreateMacro) and leaves the cursor alone. Once
+-- there is one it puts that macro on the cursor, to drop on an action bar
+-- (Commands.PickUpMacro). The macro of a command is the one whose whole text is the command.
+
+local MACRO_ICON = 134400 -- the game's question mark (INV_Misc_QuestionMark)
+
+-- How many macros the account's list and the character's list hold.
+local function MacroLimits()
+    local consts = type(_G.Constants) == "table" and _G.Constants.MacroConsts or {}
+    return consts.MAX_ACCOUNT_MACROS or _G.MAX_ACCOUNT_MACROS or 120,
+        consts.MAX_CHARACTER_MACROS or _G.MAX_CHARACTER_MACROS or 18
+end
+
+-- The index of the first macro whose whole text is `text`, under any name: a macro of the
+-- command that the player wrote or renamed is that macro too. The character's list starts
+-- past the size of the account's.
+local function FindMacro(text)
+    local account, character = GetNumMacros()
+    local first = MacroLimits()
+    local function matches(index)
+        local _, _, body = GetMacroInfo(index)
+        return type(body) == "string" and body:match("^%s*(.-)%s*$") == text
+    end
+    for index = 1, account or 0 do
+        if matches(index) then return index end
+    end
+    for index = first + 1, first + (character or 0) do
+        if matches(index) then return index end
+    end
+end
+
+-- Runs step(text, name), which returns nil, or what stopped it as a text for the player. That
+-- text is shown as an error of the game; `failed` stands in when the step raised an error.
+-- Returns whether the step went through.
+local function MacroStep(step, failed, text, name)
+    local ok, problem = AE.Try("macro", step, text, name)
+    if not ok then problem = failed end
+    if problem and _G.UIErrorsFrame then _G.UIErrorsFrame:AddMessage(problem, 1, 0.3, 0.3) end
+    return problem == nil
+end
+
+local CREATE_FAILED, PICK_UP_FAILED = "Can't create the macro.", "Can't pick up the macro."
+
+local function Create(text, name)
+    -- The game blocks an addon's CreateMacro in combat.
+    if InCombatLockdown() then return "Can't create macros in combat." end
+    if FindMacro(text) then return end
+    local account, character = GetNumMacros()
+    local accountMax, characterMax = MacroLimits()
+    local perCharacter = (account or 0) >= accountMax
+    if perCharacter and (character or 0) >= characterMax then return "Both macro lists are full." end
+    CreateMacro(name, MACRO_ICON, text, perCharacter or nil)
+    if not FindMacro(text) then return CREATE_FAILED end
+end
+
+local function PickUp(text)
+    if InCombatLockdown() then return "Can't pick up macros in combat." end
+    local index = FindMacro(text)
+    if not index then return PICK_UP_FAILED end
+    ClearCursor()
+    PickupMacro(index)
+end
+
+-- Whether the player has a macro of the typed command.
+function Commands.HasMacro(text)
+    local ok, index = pcall(FindMacro, text)
+    return ok and index ~= nil
+end
+
+-- Creates the macro of a typed command where there is none: in the account's list while that
+-- has room, else in the character's. name: its name.
+function Commands.CreateMacro(text, name)
+    return MacroStep(Create, CREATE_FAILED, text, name)
+end
+
+-- Puts the macro of a typed command on the cursor.
+function Commands.PickUpMacro(text)
+    return MacroStep(PickUp, PICK_UP_FAILED, text)
 end
 
 ---------------------------------------------------------------------------------------------

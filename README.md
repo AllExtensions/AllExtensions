@@ -22,7 +22,7 @@ Type `/ae` or click the minimap button. You can also set a key under Key Binding
 
 Each module's card shows its description and status. For an addon the module extends, Loaded means the addon runs in this session. Not loaded means it is installed but isn't running. Not installed means the game can't find it.
 
-If the card shows USEFUL COMMANDS, click the caption to open or fold the list. If a switch or button has a command, its row's tooltip shows it.
+If the card shows USEFUL COMMANDS, click the caption to open or fold the list. Click Create macro beside a command to save it in your macros. Once you have a macro containing only that command, click Macro, then click an action bar slot to place it. If a switch or button has a command, its row's tooltip shows it.
 
 The card lists integrations under INTEGRATIONS and shared jobs under USES. A shared job lets a module ask the core for a route or for quest data. For routes, the core tries Shortest Path Forever, then TomTom, then the game's map pin. The same module can use any of the three. For quest chains, levels, and locations, the core asks Questie.
 

@@ -811,6 +811,42 @@ function BreakUpLargeNumbers(value)
 end
 function GetCursorPosition() return stub.cursorX or 500, stub.cursorY or 400 end
 function InCombatLockdown() return stub.combat or false end
+
+-- Macros. The account's list is 1 to MAX_ACCOUNT_MACROS and the character's starts past it.
+-- As the game does, each list is kept in name order, so making a macro may move the others.
+-- stub.cursor: the macro on the cursor.
+Constants = { MacroConsts = { MAX_ACCOUNT_MACROS = 120, MAX_CHARACTER_MACROS = 30 } }
+stub.macros = { account = {}, character = {} }
+local function macroAt(index)
+    num(index, "macro index")
+    local first = Constants.MacroConsts.MAX_ACCOUNT_MACROS
+    if index > first then return stub.macros.character[index - first] end
+    return stub.macros.account[index]
+end
+function GetNumMacros() return #stub.macros.account, #stub.macros.character end
+function GetMacroInfo(index)
+    local macro = macroAt(index)
+    if macro then return macro.name, macro.icon, macro.body end
+end
+function CreateMacro(name, icon, body, perCharacter)
+    if stub.combat then error("CreateMacro: blocked in combat", 2) end
+    if type(name) ~= "string" or #name > 16 then error("CreateMacro: a name of at most 16 letters expected", 2) end
+    local list = perCharacter and stub.macros.character or stub.macros.account
+    local max = Constants.MacroConsts[perCharacter and "MAX_CHARACTER_MACROS" or "MAX_ACCOUNT_MACROS"]
+    if #list >= max then error("CreateMacro: the list is full", 2) end
+    stub.made = (stub.made or 0) + 1
+    list[#list + 1] = { name = name, icon = icon, body = body or "", made = stub.made }
+    table.sort(list, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return a.made < b.made
+    end)
+    stub.Fire("UPDATE_MACROS")
+end
+function PickupMacro(index)
+    if stub.combat then error("PickupMacro: blocked in combat", 2) end
+    stub.cursor = macroAt(index)
+end
+function ClearCursor() stub.cursor = nil end
 function IsAltKeyDown() return stub.keys.ALT or false end
 function IsControlKeyDown() return stub.keys.CTRL or false end
 function IsShiftKeyDown() return stub.keys.SHIFT or false end

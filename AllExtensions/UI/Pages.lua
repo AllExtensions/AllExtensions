@@ -414,6 +414,20 @@ end
 local PAD = 14
 Pages.PAD = PAD
 
+-- The button beside a command on a card, before and after the player has a macro of the
+-- command: its word, and its tooltip's title and text.
+local MACRO = {
+    create = {
+        "Create macro", "Save this command",
+        "The first click saves the macro in General Macros if there's room. Otherwise, it goes in your "
+            .. "character's list. Click again or drag from the button to put the macro on your cursor.",
+    },
+    pickUp = {
+        "Macro", "Add to an action bar",
+        "Click or drag here to put it on your cursor. Click a slot to place it.",
+    },
+}
+
 -- Gives frame the methods that stack things in it top to bottom, PAD from its left edge and
 -- inner wide. frame.y is where the next one goes. frame:Restack() places them all again,
 -- after a text changed and with it the height of what holds it.
@@ -522,13 +536,51 @@ local function Stack(frame, inner)
         holder.label = text
         return holder
     end
-    -- command lines: the command, and under it what it does. hidden: as in Add.
+    -- command lines: the command, and under it what it does. hidden: as in Add. A command with
+    -- `macro` (the name for its macro) has a button at the right end of its line, in one of
+    -- two states (MACRO). While the player has no macro of the command, a click creates it.
+    -- Once there is one, a click or a drag puts it on the cursor. Restack reads the state
+    -- again. self.macros lists the buttons.
     function frame:Commands(list, hidden)
         for i, command in ipairs(list) do
-            local fs = W.Text(self, "GameFontHighlightSmall", 11, C.goldSoft)
-            fs:SetWidth(inner)
+            local line = CreateFrame("Frame", nil, self)
+            line:SetSize(inner, 13)
+            local fs = W.Text(line, "GameFontHighlightSmall", 11, C.goldSoft)
+            fs:SetPoint("TOPLEFT", 0, 0)
             fs:SetText(command[1])
-            self:Add(fs, i == 1 and 8 or 6, function() return 13 + W.Extra(fs) end, nil, hidden)
+            local button
+            local function state() return AE.Commands.HasMacro(command[1]) and MACRO.pickUp or MACRO.create end
+            if command.macro then
+                button = W.Button(line, "", nil, 16, 10)
+                button:SetPoint("RIGHT", line, "TOPRIGHT", 0, -7) -- centered on the first line
+                button:SetScript("OnClick", function(b)
+                    W.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+                    if state() == MACRO.create then
+                        AE.Commands.CreateMacro(command[1], command.macro)
+                    else
+                        AE.Commands.PickUpMacro(command[1])
+                    end
+                    self:Restack()
+                    if GameTooltip:IsOwned(b) then b:GetScript("OnEnter")(b) end
+                end)
+                button:RegisterForDrag("LeftButton")
+                button:SetScript("OnDragStart", function()
+                    if state() == MACRO.pickUp then AE.Commands.PickUpMacro(command[1]) end
+                end)
+                W.Tip(button, function() return state()[2] end, function() return state()[3] end)
+                self.macros = self.macros or {}
+                self.macros[#self.macros + 1] = button
+            end
+            self:Add(line, i == 1 and 8 or 6, function()
+                local taken = 0
+                if button then
+                    button:SetLabel(state()[1])
+                    taken = button:GetWidth() + 8
+                end
+                fs:SetWidth(inner - taken)
+                line:SetHeight(13 + W.Extra(fs))
+                return line:GetHeight()
+            end, nil, hidden)
             local what = W.Text(self, "GameFontHighlightSmall", 11, C.textDim)
             what:SetWidth(inner)
             what:SetText(command[2])
