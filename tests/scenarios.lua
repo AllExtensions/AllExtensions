@@ -3376,15 +3376,17 @@ function Scenarios.rxp_module()
         if row.spec.label then drawn[#drawn + 1] = row.spec.label .. " " .. (row.spec.indent or 0) end
     end
     eq(table.concat(drawn, " | "), "Track only step quests 0 | Show guide panels 0 | Missing and unavailable quests 1 | "
-        .. "Quests not needed 1 | Mark quests needed later 0 | Quest choices 0", "the module's own section")
+        .. "Quests not needed 1 | Mark quests needed later 0 | Hide the guide's map pins and lines when you hide it 0 | "
+        .. "Quest choices 0", "the module's own section")
     -- The reset covers the tracker and the panels: it is the last row, in a block of its own.
     local blockOf = {}
     for _, m in ipairs(page.marks) do
         for _, p in ipairs(m.rows) do blockOf[p.frame.spec.label or p.frame] = m end
     end
     eq(#blockOf["Quest choices"].rows, 1, "the reset row stands alone in its block")
-    eq(#blockOf["Track only step quests"].rows, 5, "the five feature rows share one")
-    eq(blockOf["Mark quests needed later"], blockOf["Track only step quests"], "from the first to the last")
+    eq(#blockOf["Track only step quests"].rows, 6, "the six feature rows share one")
+    eq(blockOf["Hide the guide's map pins and lines when you hide it"], blockOf["Track only step quests"],
+        "from the first to the last")
     check(page.sections.questie ~= nil and page.sections.almanac ~= nil, "its integrations have their sections")
     eq(mod.integrationById.questie.state, "missing", "the one for Questie waits for Questie")
     eq(mod.integrationById.almanac.label, "Almanac · Oldkisik", "each named after its addon and author")
@@ -3474,6 +3476,90 @@ function Scenarios.rxp_module()
     check(not S.watched[2], "module on: step quests mode again")
     S.Advance(10)
     noErrors("rxp module")
+end
+
+-- Hiding RestedXP Guides. Its own toggle hides the frames, leaves the pins on the map and
+-- keeps isHidden as it was. The feature finishes the hide; /ae rxp guide shows or hides.
+function Scenarios.rxp_guide_hide()
+    fakeRXP()
+    local profile = RXP.settings.profile
+    profile.showEnabled, profile.numMapPins, profile.hideMiniMapPins = true, 5, false
+    RXP.isHidden = false
+    local toggles, drawn, later, step, extra = 0, nil, 0, nil, nil
+    RXP.settings.ToggleActive = function()
+        toggles = toggles + 1
+        profile.showEnabled = not profile.showEnabled
+        RXP.RXPFrame:SetShown(profile.showEnabled)
+    end
+    -- As RXP's map.lua: a rebuild draws nothing for an empty guide; without the flag it only
+    -- asks for a rebuild later.
+    RXP.UpdateMap = function(reset)
+        if reset then drawn = RXP.currentGuide.empty and "nothing" or "pins" else later = later + 1 end
+    end
+    RXP.GetGuideProgress = function() return 3, "step id" end
+    RXP.SetStep = function(n, n2) step, extra = n, n2 end
+    local AE = start({ RXPGuides = "v4.11.40" })
+    local mod = AE.modules.rxp
+    S.Advance(30)
+    eq(mod.commandList[2][1], "/ae rxp guide", "the card lists the command")
+    eq(mod.commandList[2][2], "Show or hide RestedXP Guides", "with what it does")
+    eq(drawn, nil, "shown at login: the map is left alone")
+
+    SlashCmdList.ALLEXTENSIONS("rxp guide")
+    eq(profile.showEnabled, false, "/ae rxp guide hides RestedXP Guides")
+    eq(RXP.isHidden, true, "isHidden follows at once")
+    eq(drawn, "nothing", "and the map is drawn again without pins and lines")
+    eq(RXP.currentGuide.empty, nil, "the guide is as it was after that")
+    eq(profile.numMapPins, 5, "and so are your pin settings")
+    eq(profile.hideMiniMapPins, false, "both of them")
+    drawn = nil
+    RXP.UpdateMap(true)
+    eq(drawn, "nothing", "a rebuild by RXP while hidden draws nothing either")
+    RXP.UpdateMap()
+    eq(later, 1, "a rebuild asked for later is passed on")
+    SlashCmdList.ALLEXTENSIONS("rxp guide hide")
+    eq(toggles, 1, "/ae rxp guide hide while hidden does nothing")
+
+    SlashCmdList.ALLEXTENSIONS("rxp guide show")
+    eq(profile.showEnabled, true, "/ae rxp guide show shows it")
+    eq(RXP.isHidden, false, "isHidden follows")
+    eq(step, 3, "the current step is set again")
+    eq(extra, nil, "by its number alone")
+    eq(later, 2, "and the map is asked to draw")
+    RXP.UpdateMap(true)
+    eq(drawn, "pins", "with its pins")
+    SlashCmdList.ALLEXTENSIONS("rxp guide on")
+    eq(toggles, 2, "/ae rxp guide on while shown does nothing")
+
+    -- RXP's own toggle: its minimap button, /rxp hide, its settings
+    RXP.settings.ToggleActive()
+    eq(RXP.isHidden, true, "RXP's own hide: isHidden follows")
+    eq(drawn, "nothing", "and the pins go")
+    profile.hideGuideWindow, step = true, nil
+    RXP.settings.ToggleActive()
+    eq(RXP.isHidden, true, "shown with \"Hide Window\" on: isHidden stays, as RXP has it")
+    eq(step, nil, "and the step is left alone")
+    profile.hideGuideWindow = nil
+    RXP.settings.ToggleActive()
+
+    -- the switch
+    AE:Open("rxp")
+    local row = rowByLabel(window().pages.rxp, "Hide the guide's map pins and lines when you hide it")
+    eq(row.switch:GetChecked(), true, "the feature starts on")
+    row.switch:Click()
+    eq(drawn, "pins", "turned off while hidden: RXP draws its pins again")
+    drawn = nil
+    RXP.settings.ToggleActive()
+    RXP.settings.ToggleActive()
+    eq(drawn, nil, "off: RXP's own toggle leaves the map alone")
+    eq(profile.showEnabled, false, "hidden again")
+    row.switch:Click()
+    eq(drawn, "nothing", "turned on while hidden: the pins go")
+    AE.Units.SetEnabled(mod, false)
+    eq(drawn, "pins", "module off: the pins are back")
+    eq(AE:Command("rxp guide"), false, "and the command is gone")
+    eq(profile.showEnabled, false, "RXP stays as it was")
+    noErrors("rxp guide hide")
 end
 
 -- The old standalone addon is still enabled: the module stays off and says why.
