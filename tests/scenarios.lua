@@ -3091,7 +3091,7 @@ function Scenarios.rxp_module()
         if row.spec.label then drawn[#drawn + 1] = row.spec.label .. " " .. (row.spec.indent or 0) end
     end
     eq(table.concat(drawn, " | "), "Track only step quests 0 | Quest choices 0 | Show guide panels 0 | Missing quests 1 | "
-        .. "Unavailable quests 1 | Quests not needed 1 | Mark quests needed later 0", "the module's own section")
+        .. "Unavailable quests 1 | Quests not needed 1 | Mark quests needed later 0 | Quest log 1", "the module's own section")
     check(page.sections.questie ~= nil and page.sections.almanac ~= nil, "its integrations have their sections")
     eq(mod.integrationById.questie.state, "missing", "the one for Questie waits for Questie")
     eq(mod.integrationById.almanac.label, "Almanac · Oldkisik", "each named after its addon and author")
