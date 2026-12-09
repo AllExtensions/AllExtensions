@@ -374,19 +374,37 @@ local function Fn(unit, what, spec, key, required)
     return value
 end
 
--- image = { file = "Art\\note.tga", width = 256, height = 128 }, stored with its full path.
-local function Image(unit, what, spec)
+local IMAGE = { file = 1, on = 1, off = 1, width = 1, height = 1 }
+
+-- image = { file = "Art\\note.tga", width = 256, height = 128 }, stored as { path =, width =,
+-- height = } with the full path. switch: the row has a switch, so the image may be a pair,
+-- { on = "Art\\on.tga", off = "Art\\off.tga", width =, height = } (API 3), stored as { on =
+-- path, off = path, width =, height = }.
+local function Image(unit, what, spec, switch)
     local value = spec.image
     if value == nil then return nil end
     if type(value) ~= "table" then Fail(unit, what .. ": 'image' must be a table") end
     for key in pairs(value) do
-        if key ~= "file" and key ~= "width" and key ~= "height" then
-            Fail(unit, what .. ": image has no field '" .. tostring(key) .. "'")
-        end
+        if not IMAGE[key] then Fail(unit, what .. ": image has no field '" .. tostring(key) .. "'") end
     end
-    local file = value.file
-    if type(file) ~= "string" or file == "" or file:find("[|:]") then
-        Fail(unit, what .. ": the image's 'file' must be text without | and :")
+    local function path(key)
+        local file = value[key]
+        if type(file) ~= "string" or file == "" or file:find("[|:]") then
+            Fail(unit, what .. ": the image's '" .. key .. "' must be text without | and :")
+        end
+        if file:lower():find("^interface[\\/]") then return file end
+        return F.Path(unit.loading and unit.loading.addon or unit.path, file)
+    end
+    local image = { width = value.width, height = value.height }
+    if value.on ~= nil or value.off ~= nil then
+        if Api(unit) < 3 then Fail(unit, what .. ": an image's 'on' and 'off' need X-AllExtensions-API: 3") end
+        if not switch then Fail(unit, what .. ": an image's 'on' and 'off' are for a feature with a switch") end
+        if value.file ~= nil then Fail(unit, what .. ": use either 'file' or both 'on' and 'off' in the image") end
+        if value.on == nil then Fail(unit, what .. ": the image needs 'on' when 'off' is set") end
+        if value.off == nil then Fail(unit, what .. ": the image needs 'off' when 'on' is set") end
+        image.on, image.off = path("on"), path("off")
+    else
+        image.path = path("file")
     end
     for _, key in ipairs({ "width", "height" }) do
         local size = value[key]
@@ -394,9 +412,7 @@ local function Image(unit, what, spec)
             Fail(unit, what .. ": the image's '" .. key .. "' must be a whole number from 16 to 512")
         end
     end
-    local path = file
-    if not file:lower():find("^interface[\\/]") then path = F.Path(unit.loading and unit.loading.addon or unit.path, file) end
-    return { path = path, width = value.width, height = value.height }
+    return image
 end
 
 local function List(unit, what, spec, key)
@@ -534,7 +550,7 @@ function F.Declare(unit, spec)
         unit = unit, id = id, base = base, default = spec.default ~= false,
         label = Text(unit, what, spec, "label", not base), desc = Text(unit, what, spec, "desc"),
         tip = Text(unit, what, spec, "tip"), perCharacter = spec.perCharacter and true or false,
-        image = Image(unit, what, spec),
+        image = Image(unit, what, spec, not base),
         start = Fn(unit, what, spec, "start"), on = Fn(unit, what, spec, "on"), off = Fn(unit, what, spec, "off"),
         needs = {}, needsLater = {}, conflicts = {}, settings = {}, settingById = {}, actions = {}, notes = {},
         events = {}, updates = {}, atLogin = {}, wraps = setmetatable({}, { __mode = "k" }),

@@ -1503,13 +1503,36 @@ function Scenarios.declarations_are_checked()
         bad("an image width of 513", image({ width = 513 }))
         bad("an image height of 15", image({ height = 15 }))
         bad("an image height that is not whole", image({ height = 20.5 }))
+        local function pair(extra)
+            local spec = { on = "Art\\on.tga", off = "Art\\off.tga", width = 64, height = 32 }
+            for key, value in pairs(extra or {}) do spec[key] = value end
+            return spec
+        end
+        bad("an image pair without 'off'", function()
+            m:Feature({ id = "img", label = "Img", image = { on = "Art\\on.tga", width = 64, height = 32 } })
+        end)
+        bad("an image pair without 'on'", function()
+            m:Feature({ id = "img", label = "Img", image = { off = "Art\\off.tga", width = 64, height = 32 } })
+        end)
+        bad("an image pair with a file", function() m:Feature({ id = "img", label = "Img", image = pair({ file = "Art\\a.tga" }) }) end)
+        bad("an image pair with a bar in 'on'", function() m:Feature({ id = "img", label = "Img", image = pair({ on = "Art|on.tga" }) }) end)
+        bad("an image pair without a width", function() m:Feature({ id = "img", label = "Img", image = pair({ width = false }) }) end)
+        bad("an image pair on a base feature", function() m:Feature({ id = "img", base = true, image = pair() }) end)
+        bad("an image pair on a setting", function()
+            m:Setting({ id = "x", label = "X", kind = "number", min = 1, max = 2, default = 1, image = pair() })
+        end)
+        bad("an image pair on an action", function() m:Action({ label = "A", image = pair(), run = function() end }) end)
         bad("a break with a title", function() m:Break("Reset") end)
         m:Setting({ id = "size", kind = "choice", label = "Size", options = { "Small", "Large" }, default = "Small" })
         m:Setting({ id = "count", kind = "number", label = "Count", min = 1, max = 5, default = 3 })
     end
     TestKitOther = function(i)
         bad("an integration naming itself", function() i:Feature({ id = "self", label = "Self", needs = "other/a" }) end)
+        bad("an image pair, from API 2", function()
+            i:Feature({ id = "img", label = "Img", image = { on = "on.tga", off = "off.tga", width = 64, height = 32 } })
+        end)
     end
+    S.meta.AllExtensions_TestKit_Other = { ["X-AllExtensions-API"] = "2" }
     TestSecond = function(m)
         bad("a need in another integration, from API 1", function() m:Feature({ id = "x", label = "X", needs = "other/a" }) end)
         bad("a job the TOC does not name", function() m:Job("route") end)
@@ -1530,7 +1553,7 @@ function Scenarios.declarations_are_checked()
         n = n + 1
         check(problem ~= "accepted", what .. " is refused")
     end
-    eq(n, 45, "every bad declaration was tried")
+    eq(n, 54, "every bad declaration was tried")
     for _, what in ipairs({ "a need of three parts", "a need in another integration with a bad id",
         "a need in another integration without a feature id" }) do
         has(problems[what], "which is no feature id and no '<integration id>/<feature id>'", what .. ": the error names both forms")
@@ -1550,6 +1573,16 @@ function Scenarios.declarations_are_checked()
     has(problems["an image with an unknown field"], "image has no field 'alpha'", "an image's unknown field is named")
     has(problems["an image file with a bar"], "'file' must be text without | and :", "a file with a bar")
     has(problems["an image width of 513"], "'width' must be a whole number from 16 to 512", "a width out of range")
+    has(problems["an image pair without 'off'"], "the image needs 'off' when 'on' is set", "a pair without 'off'")
+    has(problems["an image pair without 'on'"], "the image needs 'on' when 'off' is set", "a pair without 'on'")
+    has(problems["an image pair with a file"], "use either 'file' or both 'on' and 'off' in the image", "a pair with a file")
+    has(problems["an image pair with a bar in 'on'"], "the image's 'on' must be text without | and :", "a pair's file with a bar")
+    has(problems["an image pair without a width"], "'width' must be a whole number from 16 to 512", "a pair without a width")
+    for _, what in ipairs({ "an image pair on a base feature", "an image pair on a setting", "an image pair on an action" }) do
+        has(problems[what], "an image's 'on' and 'off' are for a feature with a switch", what)
+    end
+    has(problems["an image pair, from API 2"], "feature 'img': an image's 'on' and 'off' need X-AllExtensions-API: 3",
+        "a pair from API 2")
     has(problems["a toggle"], "never on or off", "a switch as a setting: the error says what to do")
     has(problems["an on/off choice"], "declare a feature", "the same for a choice of On and Off")
     has(problems["a shown/hidden choice"], "declare a feature", "and of Shown and Hidden")
@@ -2443,6 +2476,54 @@ function Scenarios.tooltip_images()
     noErrors("tooltip images")
 end
 
+-- A switch's image pair: the tooltip shows the picture of the switch's position under a
+-- caption, and an open tooltip follows the switch.
+function Scenarios.tooltip_image_pairs()
+    S.Install("AllExtensions_TestKit")
+    local function pair(on, off) return { on = on, off = off, width = 256, height = 128 } end
+    local on = "While on\n|TInterface\\AddOns\\AllExtensions_TestKit\\Art\\on.tga:128:256|t"
+    local off = "While off\n|TInterface\\Icons\\Off.blp:128:256|t"
+    TestKit = function(M)
+        M:Feature({ id = "pair", label = "Pair", tip = "A tip.", image = pair("Art\\on.tga", "Interface\\Icons\\Off.blp"), default = false })
+        M:Command({ name = "pair", feature = "pair" })
+        M:Feature({ id = "bare", label = "Bare", image = pair("Art\\on.tga", "Interface\\Icons\\Off.blp") })
+        M:Feature({ id = "plain", label = "Plain", default = false })
+    end
+    local AE = start()
+    AE:Open("kit")
+    local page = window().pages.kit
+    local row, bare = rowByLabel(page, "Pair"), rowByLabel(page, "Bare")
+    eq(hover(row), "Pair\nA tip.\n \n" .. off .. "\n \nCommand | /ae kit pair", "off: text, caption, the off image, command")
+    eq(hover(row.switch), "Pair\nA tip.\n \n" .. off .. "\n \nCommand | /ae kit pair", "the same on the switch")
+    eq(hover(bare), "Bare\n" .. on, "a pair alone, on by default: the on image, no empty line")
+
+    -- the tooltip is open on the row: a click on the row flips the picture in place
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    row:GetScript("OnEnter")(row)
+    row:Click()
+    eq(row.spec.get(), true, "a click on the row turns the feature on")
+    eq(GameTooltip:Lines(), "Pair\nA tip.\n \n" .. on .. "\n \nCommand | /ae kit pair", "the open tooltip shows the on image")
+    check(GameTooltip:IsOwned(row), "at the same row")
+    row:GetScript("OnLeave")(row)
+
+    -- opened from the switch, and flipped by the command
+    row.switch:GetScript("OnEnter")(row.switch)
+    row.switch:Click()
+    eq(GameTooltip:Lines(), "Pair\nA tip.\n \n" .. off .. "\n \nCommand | /ae kit pair", "from the switch: back to the off image")
+    eq(AE:Command("kit pair"), true, "the command flips the switch")
+    eq(GameTooltip:Lines(), "Pair\nA tip.\n \n" .. on .. "\n \nCommand | /ae kit pair", "and the open tooltip follows")
+    row:GetScript("OnLeave")(row)
+    eq(hover(row), "Pair\nA tip.\n \n" .. on .. "\n \nCommand | /ae kit pair", "a new hover shows the on image")
+
+    -- a row without a tooltip stays without one when the page is drawn again
+    local plain = rowByLabel(page, "Plain")
+    GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+    plain:GetScript("OnEnter")(plain)
+    plain:Click()
+    check(GameTooltip:IsOwned(UIParent) and GameTooltip:NumLines() == 0, "a row without a tooltip opens none when it is clicked")
+    noErrors("tooltip image pairs")
+end
+
 --@do-not-package@
 -- /ae tooltip demo: a demo image in the tooltip of each row of the Settings page.
 function Scenarios.tooltip_demo()
@@ -2461,8 +2542,12 @@ function Scenarios.tooltip_demo()
         "Position and size\n" .. image("tip-128", 128, 64) .. "\n \nCommand | /ae reset", "image and command")
     eq(hover(minimap), "Show minimap button\n" .. minimap.spec.tip .. "\n \n" .. image("tip-512", 512, 256)
         .. "\n \nCommand | /ae minimap", "text, image and command")
-    eq(hover(bare), "Hide modules for unloaded addons\n" .. image("tip-256.png", 256, 128), "an image alone, from a PNG file")
-    eq(hover(bare.switch), "Hide modules for unloaded addons\n" .. image("tip-256.png", 256, 128), "the same on its switch")
+    eq(hover(bare), "Hide modules for unloaded addons\nWhile off\n" .. image("tip-off-256.png", 256, 128),
+        "a pair alone, from PNG files: the off image")
+    eq(hover(bare.switch), "Hide modules for unloaded addons\nWhile off\n" .. image("tip-off-256.png", 256, 128), "the same on its switch")
+    bare.switch:Click()
+    eq(hover(bare), "Hide modules for unloaded addons\nWhile on\n" .. image("tip-on-256.png", 256, 128), "the switch on: the on image")
+    bare.switch:Click()
     has(textsIn(page), "/ae tooltip demo", "the Settings card lists the command")
     SlashCmdList.ALLEXTENSIONS("tooltip demo")
     eq(hover(size), "Size\n" .. size.spec.tip, "a second call takes the images away")

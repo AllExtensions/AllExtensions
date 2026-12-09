@@ -23,7 +23,8 @@ class PackedFilesTest(unittest.TestCase):
 
     def test_tooltip_demo_images_exist(self):
         with open(os.path.join(CORE, "UI", "Pages.lua"), encoding="utf-8") as f:
-            names = re.findall(r'DemoImage\("([^"]+)"', f.read())
+            calls = re.findall(r"Demo(?:Image|Pair)\(([^)]*)\)", f.read())
+        names = [name for call in calls for name in re.findall(r'"([^"]+)"', call)]
         self.assertTrue(names, "Pages.lua names the demo images")
         for name in names:
             file = name if name.endswith(".png") else name + ".tga"

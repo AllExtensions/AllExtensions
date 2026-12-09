@@ -133,11 +133,13 @@ end
 ---------------------------------------------------------------------------------------------
 
 -- title and text may be functions (read when the tooltip opens). place(tooltip, widget) may
--- anchor it; the default is right of the widget. extra: { image = { path, width, height },
--- needs = list of texts or a function that returns one, command = typed command }. The image
--- follows the text; the needs and the command are one block at the end, a line for each.
+-- anchor it; the default is right of the widget. extra: { image = { path, width, height,
+-- caption } or a function that returns one, needs = list of texts or a function that returns
+-- one, command = typed command }. The image follows the text, under its caption if it has one;
+-- the needs and the command are one block at the end, a line for each. Returns a function
+-- that builds the tooltip again if it is open on the widget.
 function W.Tip(widget, title, text, place, extra)
-    widget:HookScript("OnEnter", function(self)
+    local function show(self)
         local head, body = title, text
         if type(head) == "function" then head = head() end
         if type(body) == "function" then body = body() end
@@ -149,6 +151,7 @@ function W.Tip(widget, title, text, place, extra)
         end
         GameTooltip:SetText(head, C.gold[1], C.gold[2], C.gold[3])
         local typed, image = extra and extra.command, extra and extra.image
+        if type(image) == "function" then image = image() end
         local started = false
         local function gap()
             if started then GameTooltip:AddLine(" ") end
@@ -160,6 +163,7 @@ function W.Tip(widget, title, text, place, extra)
         end
         if image then
             gap()
+            if image.caption then GameTooltip:AddLine(image.caption, C.textDim[1], C.textDim[2], C.textDim[3]) end
             GameTooltip:AddLine(("|T%s:%d:%d|t"):format(image.path, image.height, image.width))
         end
         local needs = extra and extra.needs
@@ -174,10 +178,15 @@ function W.Tip(widget, title, text, place, extra)
             end
         end
         GameTooltip:Show()
-    end)
+        return true
+    end
+    widget:HookScript("OnEnter", show)
     widget:HookScript("OnLeave", function(self)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
+    return function()
+        if GameTooltip:IsOwned(widget) and not show(widget) then GameTooltip:Hide() end
+    end
 end
 
 ---------------------------------------------------------------------------------------------

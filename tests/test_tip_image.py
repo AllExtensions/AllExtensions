@@ -86,6 +86,31 @@ class TipImageTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(".tga or .png", text)
 
+    def test_pair(self):
+        on, off = self.path("on.tga"), self.path("off.png")
+        code, text = self.run_tool(self.picture(100, 50, "on.png"), on, "--off", self.picture(200, 100, "off-in.png"), off, "--width", "100")
+        self.assertEqual(code, 0)
+        self.assertEqual(os.path.getsize(on), 18 + 128 * 64 * 4)
+        with Image.open(off) as image:
+            self.assertEqual(image.size, (128, 64))
+        self.assertIn('image = { on = "on.tga", off = "off.png", width = 100, height = 50 },', text)
+        self.assertIn("on.tga: 128x64", text)
+        self.assertIn("off.png: 128x64", text)
+
+    def test_pair_of_two_sizes_writes_nothing(self):
+        on, off = self.path("on.tga"), self.path("off.tga")
+        code, text = self.run_tool(self.picture(100, 50, "on.png"), on, "--off", self.picture(100, 60, "off-in.png"), off)
+        self.assertEqual(code, 1)
+        self.assertIn("the same shown size, not 100x50 and 100x60", text)
+        self.assertFalse(os.path.exists(on) or os.path.exists(off))
+
+    def test_pair_with_one_out_file(self):
+        out = self.path("a.tga")
+        code, text = self.run_tool(self.picture(64, 32, "on.png"), out, "--off", self.picture(64, 32, "off-in.png"), out)
+        self.assertEqual(code, 1)
+        self.assertIn("the two out files must differ", text)
+        self.assertFalse(os.path.exists(out))
+
 
 if __name__ == "__main__":
     unittest.main()

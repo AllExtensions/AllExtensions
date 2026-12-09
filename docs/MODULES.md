@@ -64,7 +64,7 @@ Example.lua
 | --- | --- | --- |
 | `LoadOnDemand: 1` | yes | AllExtensions asks the game to load the folder when the module or integration can run. A folder without this line is refused. |
 | `Dependencies` | yes | `AllExtensions`, then the module's own addon if it has one. |
-| `X-AllExtensions-API` | yes | Use `1`, `2`, or `3`. Choose the lowest version that supports everything the folder uses. API 2 adds `command` on an action, `image` on a feature, setting, or action, and a `needs` entry naming a feature of another integration. API 3 adds `M:Break()` and `I:Break()`. An older core lists a folder that needs a newer API as "Needs update" and skips loading it. |
+| `X-AllExtensions-API` | yes | Use `1`, `2`, or `3`. Choose the lowest version that supports everything the folder uses. API 2 adds `command` on an action, `image` on a feature, setting, or action, and a `needs` entry naming a feature of another integration. API 3 adds `M:Break()` and `I:Break()`. It also adds `on` and `off` to `image` for a feature with a switch. An older core lists a folder that needs a newer API as "Needs update" and skips loading it. |
 | `X-AllExtensions-Module` | yes | The module's id: lowercase letters, digits and hyphens, starting with a letter. Saved settings and `/ae <id>` use it. `settings`, `options`, `config`, `minimap`, `reset`, `browse` and `sidebar` are taken. |
 | `X-AllExtensions-Name` | no | The module's name throughout AllExtensions. The `/ae` command also accepts this name. If omitted, AllExtensions uses `Title` from the module's TOC. |
 | `X-AllExtensions-Addon` | no | The folder name of the module's own addon. The module is loaded once that addon is loaded. |
@@ -147,7 +147,7 @@ M:Feature({
 | --- | --- |
 | `id` | Start with a lowercase letter. Use lowercase letters, digits, and hyphens. Keep the ID when the feature still means the same thing. |
 | `label`, `desc`, `tip` | The switch's label, the line under it, the tooltip. `docs/WRITING.md` has the rules for these texts. |
-| `image` | API 2. See [Images in tooltips](#images-in-tooltips). |
+| `image` | API 2 for `file`. API 3 adds `on` and `off` for an image in each switch position. See [Images in tooltips](#images-in-tooltips). |
 | `default` | `false`: the feature starts off. Without it a new feature starts on. |
 | `perCharacter` | `true`: its on/off state is saved per character, not for the account. |
 | `needs` | A feature id or a list of ids. The feature runs only while all the listed features run. Its row is indented under its first need if both features belong to the same module or integration. A plain id names a feature declared earlier in the same module or integration. An integration can also use a plain id for a feature declared earlier in its module. In API 2, a module or integration can use `"<integration id>/<feature id>"` to name a feature of another integration of the same module, as in `"almanac/chains"`. That feature can be declared later. |
@@ -317,6 +317,7 @@ image = { file = "Art\\level-note.tga", width = 256, height = 128 }
 | Field | Meaning |
 | --- | --- |
 | `file` | A BLP, TGA, JPEG, or PNG file. The core uses a path that starts with `Interface\` as written. Other paths are relative to the folder that runs. Include `.png` for a PNG file. The extension is optional for the other formats. |
+| `on`, `off` | API 3. A feature with a switch can use these fields in place of `file`. Give both. Each file follows the rules for `file`. |
 | `width` | The width shown in the tooltip. A whole number from 16 to 512. |
 | `height` | The height shown in the tooltip. A whole number from 16 to 512. |
 
@@ -331,6 +332,24 @@ image = { file = "Art\\level-note.tga", width = 256, height = 128 }
   image to that width in the tooltip.
 - Use an image when it shows what the feature puts on the screen and words alone do not. The
   tooltip text must be complete without the image.
+
+### An image for each switch position
+
+```lua
+image = { on = "Art\\guide-name-on.tga", off = "Art\\guide-name-off.tga", width = 256, height = 128 }
+```
+
+- The row's tooltip shows `on` while the switch is on and `off` while it is off, even
+  when the row is grayed out. Both images use the same `width` and `height`.
+- A dim caption just above the image reads `While on` or `While off`. Turning the feature
+  on or off by clicking the row or switch or by using the feature's command changes both
+  the image and the caption in an open tooltip.
+- The core refuses `on` and `off` on a setting, an action, or a base feature.
+- Run `.venv/bin/python tools/tip_image.py <on picture> <on.tga> --off <off picture> <off.tga> [--width N]`
+  to write both files. The images must have the same shown size. The tool prints the
+  `image` line with both files.
+- Use two images when the player needs to compare what the screen shows with the feature
+  on and off, such as when a feature hides something. Use one if it shows the whole change.
 
 ## Integrations
 

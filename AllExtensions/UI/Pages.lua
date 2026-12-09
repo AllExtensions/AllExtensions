@@ -20,6 +20,8 @@
 -- Any row may have indent = <levels> and enabled = function() -> bool (greyed out while
 -- false). desc and tip may be functions. tip is the text of the row's tooltip; a row without
 -- one has no tooltip. A label or desc too long for one line wraps and the row grows.
+-- image = { path, width, height } puts a picture into the tooltip; a toggle may have
+-- image = { on = path, off = path, width, height }, the picture of the switch's position.
 
 local _, AE = ...
 local T, W = AE.Theme, AE.Widgets
@@ -87,6 +89,9 @@ local function PlaceRowTip(tooltip, row)
     tooltip:ClearAllPoints()
     tooltip:SetPoint("TOPLEFT", row, "BOTTOMLEFT", LABEL_X, -2)
 end
+
+-- The caption above a switch's image pair: which of the two pictures the tooltip shows.
+local IMAGE_ON, IMAGE_OFF = "While on", "While off"
 
 local function NewNote(parent, spec, width)
     local row = CreateFrame("Frame", nil, parent)
@@ -218,6 +223,7 @@ local function NewRow(parent, spec, width, changed, fold)
         if chevron then chevron:SetRotation(on and math.pi / 2 or 0) end
     end
 
+    local refreshTip -- set below
     function row:Refresh()
         local on = usable()
         desc:SetText(Value(spec.desc) or "")
@@ -225,22 +231,32 @@ local function NewRow(parent, spec, width, changed, fold)
         desc:SetAlpha(on and 1 or 0.45)
         if draw then draw(on) end
         fit()
+        refreshTip()
     end
 
     local function tipTitle()
         if Value(spec.tip) or spec.command or spec.image or (spec.needs and #spec.needs() > 0) then return spec.label end
     end
     local function tipText() return Value(spec.tip) end
+    local function tipImage()
+        local image = spec.image
+        if not (image and image.on) then return image end
+        local on = spec.get()
+        return {
+            path = on and image.on or image.off, width = image.width, height = image.height,
+            caption = on and IMAGE_ON or IMAGE_OFF,
+        }
+    end
     local function atRow(tooltip) PlaceRowTip(tooltip, row) end
-    local extra = { command = spec.command, image = spec.image, needs = spec.needs }
+    local extra = { command = spec.command, image = tipImage, needs = spec.needs }
     --@do-not-package@
     local ownImage = spec.image
     function row:SetDemoImage(image)
         spec.image = image or ownImage
-        extra.image = spec.image
     end
     --@end-do-not-package@
-    W.Tip(row, tipTitle, tipText, PlaceRowTip, extra)
+    -- the switch and the button open the tooltip at the row too, so the row owns all three
+    refreshTip = W.Tip(row, tipTitle, tipText, PlaceRowTip, extra)
     if row.switch then W.Tip(row.switch, tipTitle, tipText, atRow, extra) end
     if row.button then W.Tip(row.button, tipTitle, tipText, atRow, extra) end
     return row
@@ -553,7 +569,8 @@ local function Stack(frame, inner)
             if command.macro then
                 button = W.Button(line, "", nil, 16, 10)
                 button:SetPoint("RIGHT", line, "TOPRIGHT", 0, -7) -- centered on the first line
-                button:SetScript("OnClick", function(b)
+                local refreshTip = W.Tip(button, function() return state()[2] end, function() return state()[3] end)
+                button:SetScript("OnClick", function()
                     W.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
                     if state() == MACRO.create then
                         AE.Commands.CreateMacro(command[1], command.macro)
@@ -561,13 +578,12 @@ local function Stack(frame, inner)
                         AE.Commands.PickUpMacro(command[1])
                     end
                     self:Restack()
-                    if GameTooltip:IsOwned(b) then b:GetScript("OnEnter")(b) end
+                    refreshTip()
                 end)
                 button:RegisterForDrag("LeftButton")
                 button:SetScript("OnDragStart", function()
                     if state() == MACRO.pickUp then AE.Commands.PickUpMacro(command[1]) end
                 end)
-                W.Tip(button, function() return state()[2] end, function() return state()[3] end)
                 self.macros = self.macros or {}
                 self.macros[#self.macros + 1] = button
             end
@@ -1088,15 +1104,19 @@ end
 
 --@do-not-package@
 -- "/ae tooltip demo" puts a demo image into the tooltip of each row of the Settings page (until
--- the next reload). The files are in Assets\do-not-package, a folder the zip leaves out.
+-- the next reload). The files are in Assets\do-not-package, a folder the zip leaves out. The
+-- list follows the rows: the pair stands at a row with a switch.
 local function DemoImage(file, width, height)
     return { path = Tex("do-not-package\\" .. file), width = width, height = height }
+end
+local function DemoPair(on, off, width, height)
+    return { on = Tex("do-not-package\\" .. on), off = Tex("do-not-package\\" .. off), width = width, height = height }
 end
 local TIP_DEMO = {
     DemoImage("tip-256", 256, 128),
     DemoImage("tip-128", 128, 64),
     DemoImage("tip-512", 512, 256),
-    DemoImage("tip-256.png", 256, 128),
+    DemoPair("tip-on-256.png", "tip-off-256.png", 256, 128),
 }
 local tipDemo = false
 
