@@ -25,7 +25,8 @@ A release goes in two runs:
 2. Second run: checks the branch, the remote and the token, sets "## Version:" in every TOC
    of the repository, runs tools/build.py (tests and zip), asks to go on, then commits
    "[🌱] release: <version>", moves main to it, tags v<version>, uploads the zip to
-   CurseForge and pushes main, the branch and the tag to origin.
+   CurseForge and pushes main, the branch and the tag to origin. The CurseForge changelog is
+   the section without its "### For module authors" group; the tag keeps the whole section.
 
 A beta or alpha version (1.2.0-beta.1) of the core is tagged on develop and main does not
 move. A hotfix release is merged back into develop afterwards.
@@ -71,6 +72,7 @@ REMOTE = "origin"
 SCRATCH = os.path.join(ROOT, "dist", "release")
 CF_SITE = os.environ.get("AE_CURSEFORGE_SITE") or "https://wow.curseforge.com"  # override: tests only
 DRAFT_MARK = "<!-- draft:"
+AUTHORS_GROUP = "For module authors"  # left out of the CurseForge changelog
 VERSION_LINE = re.compile(r"(?m)^## Version:[ \t]*\S+")
 # The repository a run releases, where git runs: this one, or the module's with --module.
 REPO = ROOT
@@ -145,6 +147,12 @@ def module_repo(wanted):
 def changelog_section(text, version):
     found = re.search(r"(?ms)^## " + re.escape(version) + r"[ \t]*\r?\n(.*?)(?=^## |\Z)", text)
     return found.group(1).strip() if found else None
+
+
+def player_notes(notes):
+    """A changelog section without its group for module authors: the text CurseForge shows."""
+    kept = re.sub(r"(?ms)^### " + re.escape(AUTHORS_GROUP) + r"[ \t]*\r?\n.*?(?=^### |\Z)", "", notes)
+    return re.sub(r"\n{3,}", "\n\n", kept).strip()
 
 
 def changelog_draft(version, since):
@@ -485,6 +493,10 @@ def main():
     if in_repo:
         sys.exit("The '## %s' section in CHANGELOG.md names '%s'. CurseForge shows the section: a file or a link "
                  "of the repository does not work there." % (version, in_repo.group(0)))
+    upload_notes = player_notes(notes)
+    if not upload_notes:
+        sys.exit("The '## %s' section in CHANGELOG.md has only the '%s' group. CurseForge leaves it out: add "
+                 "what players get." % (version, AUTHORS_GROUP))
 
     # --- CurseForge: project, token, game version -------------------------------------
 
@@ -542,8 +554,10 @@ def main():
         if slugs:
             print("  %-13s %s" % (label, ", ".join(slugs)))
     print("  Zip           %s (%d KB)" % (zip_path, round(os.path.getsize(zip_path) / 1024)))
+    if upload_notes != notes:
+        print("  Changelog     without '%s' on CurseForge; the tag and CHANGELOG.md keep it" % AUTHORS_GROUP)
     print()
-    print(notes)
+    print(upload_notes)
     print()
 
     if args.dry_run:
@@ -590,7 +604,7 @@ def main():
     else:
         metadata = {
             "displayName": "%s %s" % (title, version),
-            "changelog": notes,
+            "changelog": upload_notes,
             "changelogType": "markdown",
             "gameVersions": [int(v["id"]) for v in game_versions],
             "releaseType": release_type,
