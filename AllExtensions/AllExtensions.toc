@@ -2,7 +2,7 @@
 ## Title: AllExtensions
 ## Notes: Runs the modules you install separately and shows their settings in one window.
 ## Author: Oldkisik
-## Version: 1.1.0
+## Version: 1.2.0
 ## IconTexture: Interface\AddOns\AllExtensions\Assets\logo
 ## AddonCompartmentFunc: AllExtensions_OnCompartmentClick
 ## SavedVariables: AllExtensionsDB

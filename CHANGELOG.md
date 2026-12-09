@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0
+
+### Window
+
+- **Module cards.** Click **USEFUL COMMANDS** to open or fold the list, which starts folded. The window remembers your choice for each module across characters.
+- **Macro buttons.** New **Create macro** buttons save the command beside them exactly as listed. If you have a macro containing only that command, click **Macro**, then click an action bar slot to place it.
+- **Unrecognized commands.** If `/ae` doesn't recognize a command for a module shown in the sidebar, it opens that module's page with **USEFUL COMMANDS** unfolded for that visit.
+
+### For module authors
+
+- **Module API.** Set `## X-AllExtensions-API: 3` in your TOC to use row breaks or tooltip images for each switch position. Older cores show **Needs update** and skip loading the module.
+- **Row blocks.** Call `M:Break()` between rows to start a new box under the same section heading. Use `I:Break()` in an integration.
+- **Switch tooltips.** For a feature with a switch, use `image = { on = ..., off = ... }` in place of `file`. When the switch changes, the open tooltip updates both the picture and its dim **While on** or **While off** caption.
+- **Module ids.** `browse` and `sidebar` are now reserved.
+
 ## 1.1.0
 
 ### Modules
