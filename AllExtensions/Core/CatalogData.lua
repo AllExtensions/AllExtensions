@@ -3,7 +3,7 @@ local _, AE = ...
 
 AE.Catalog = {
     format = 1,
-    date = "2026-11-27",
+    date = "2026-12-10",
     modules = {
         {
             id = "rxp",
